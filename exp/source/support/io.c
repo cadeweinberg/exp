@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "support/assert.h"
 #include "support/config.h"
 #include "support/io.h"
 #include "support/numeric_conversions.h"
@@ -84,6 +85,11 @@ u64 file_length(FILE *restrict file) {
     return (u64)info.st_size;
 }
 
+bool file_exists(char const *restrict path) {
+    exp_assert(path != NULL);
+    return access(path, F_OK) == 0;
+}
+
 #else
 u64 file_length(FILE *restrict file) {
     if (fseek(file, 0L, SEEK_END) != 0) { PANIC_ERRNO("fseek failed"); }
@@ -93,5 +99,15 @@ u64 file_length(FILE *restrict file) {
 
     rewind(file);
     return (u64)size;
+}
+
+bool file_exists(char const *restrict path) {
+    exp_assert(path != NULL);
+    FILE *file = fopen(path, "r");
+    if (file != NULL) {
+        file_close(file);
+        return true;
+    } 
+    return false;
 }
 #endif

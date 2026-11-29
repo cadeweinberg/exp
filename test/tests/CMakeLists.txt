@@ -22,10 +22,12 @@ exp_byte_tests.c
 cli_options_tests.c
 cli_option_parser_tests.c
 constants_tests.c
+dir_tests.c
 graph_tests.c
 lexer_tests.c
 number_conversion_tests.c
 parse_tests.c
+path_tests.c
 resource_tests.c
 string_interner_tests.c
 string_tests.c

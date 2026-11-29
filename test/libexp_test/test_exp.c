@@ -21,9 +21,11 @@
 #include <string.h>
 
 #include "support/config.h"
+#include "support/dir.h"
 #include "support/io.h"
 #include "support/numeric_conversions.h"
 #include "support/panic.h"
+#include "support/path.h"
 #include "support/process.h"
 #include "support/string.h"
 #include "test_exp.h"
@@ -67,25 +69,16 @@ i32 test_exp(StringView source_path, char const *contents, i32 expected_code) {
 }
 
 u8 parse_exit_code(StringView path) {
-    u64 cursor = 0;
-    for (; cursor < path.length; ++cursor) {
-        if (path.ptr[cursor] == '.') {
-            ++cursor;
-            break;
+    StringView suffix = path_extension(path_stem(path));
+    if (suffix.length < 2) { PANIC("path doesn't contain exit code"); }
+    for (u64 i = 1; i < suffix.length; ++i) {
+        if (!isdigit((unsigned char)suffix.ptr[i])) {
+            PANIC("path doesn't contain exit code");
         }
     }
 
-    if (!isdigit(path.ptr[cursor])) { PANIC("path doesn't contain exit code"); }
-
-    char const *exit_code_begin  = path.ptr + cursor;
-    u64         exit_code_length = 0;
-    while (isdigit(path.ptr[cursor])) {
-        ++cursor;
-        ++exit_code_length;
-    }
-
     i64 exit_code = 0;
-    if (!str_to_i64(&exit_code, exit_code_begin, exit_code_length)) {
+    if (!str_to_i64(&exit_code, suffix.ptr + 1, suffix.length - 1)) {
         PANIC("exit code out of range");
     }
     if (!i64_in_range_u8(exit_code)) { PANIC("exit code out of range"); }
@@ -94,35 +87,58 @@ u8 parse_exit_code(StringView path) {
 }
 
 i32 test_source(StringView path) {
-    String exe_string = string_create();
-    string_assign(&exe_string, path);
-    string_replace_extension(&exe_string, SV(""));
-    char const *exe_path = string_to_cstring(&exe_string);
+    u8 expected = parse_exit_code(path);
 
-    u8 exit_code = parse_exit_code(path);
+    String original = string_from_view(path);
+    FILE *input = file_open(string_to_cstring(&original), "rb");
+    String contents = string_from_file(input);
+    file_close(input);
+    string_destroy(&original);
 
-    char const *exp_args[] = {exp_path, path.ptr, nullptr};
-    if (process(exp_path, 2, exp_args) == EXIT_FAILURE) {
-        string_destroy(&exe_string);
-        return EXIT_FAILURE;
+    String directory = dir_create_temp(SV("/tmp"), SV("exp-test-"));
+    StringView directory_view = string_to_view(&directory);
+    String source = path_join(directory_view, SV("fixture.exp"));
+    String executable = path_with_extension(string_to_view(&source), SV(""));
+    char const *source_path = string_to_cstring(&source);
+    char const *exe_path = string_to_cstring(&executable);
+
+    FILE *output = file_open(source_path, "wb");
+    file_write(string_to_view(&contents), output);
+    file_close(output);
+    string_destroy(&contents);
+
+    char const *compile_args[] = {exp_path, source_path, nullptr};
+    i32 result = EXIT_FAILURE;
+    if (process(exp_path, 2, compile_args) == EXIT_SUCCESS) {
+        char const *run_args[] = {exe_path, nullptr};
+        i32 actual = process(exe_path, 1, run_args);
+        if (actual == expected) {
+            result = EXIT_SUCCESS;
+        } else {
+            file_write(SV("\ntest resource: "), stderr);
+            file_write(path, stderr);
+            file_write(SV("\nexpected exit code: "), stderr);
+            file_write_i64(expected, stderr);
+            file_write(SV(" actual exit code: "), stderr);
+            file_write_i64(actual, stderr);
+            file_write(SV("\n"), stderr);
+        }
     }
 
-    char const *test_args[] = {exe_path, nullptr};
-    i32         test_result = process(exe_path, 1, test_args);
-    file_remove(exe_path);
-    string_destroy(&exe_string);
-
-    if (test_result != exit_code) {
-        file_write(SV("\ntest resource: "), stderr);
-        file_write(path, stderr);
-        file_write(SV("\nexpected exit code: "), stderr);
-        file_write_i64(exit_code, stderr);
-        file_write(SV(" actual exit code: "), stderr);
-        file_write_i64(test_result, stderr);
-        file_write(SV("\n"), stderr);
-
-        return EXIT_FAILURE;
+    // A failure can leave intermediates or an already-linked executable.
+    const StringView extensions[] = {SV(".eir"), SV(".s"), SV(".o")};
+    for (u64 i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i) {
+        String artifact = path_with_extension(string_to_view(&source),
+                                              extensions[i]);
+        char const *artifact_path = string_to_cstring(&artifact);
+        if (file_exists(artifact_path)) { file_remove(artifact_path); }
+        string_destroy(&artifact);
     }
-
-    return EXIT_SUCCESS;
+    if (file_exists(exe_path)) { file_remove(exe_path); }
+    file_remove(source_path);
+    dir_remove(string_to_cstring(&directory));
+    string_destroy(&executable);
+    string_destroy(&source);
+    string_destroy(&directory);
+    return result;
 }
