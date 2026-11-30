@@ -25,14 +25,10 @@
 #include "scanning/lexer.h"
 #include "scanning/parser.h"
 #include "scanning/token.h"
+#include "support/assert.h"
 #include "support/io.h"
 #include "support/numeric_conversions.h"
 #include "support/unreachable.h"
-
-typedef struct Parser {
-    Lexer lexer;
-    Token curtok;
-} Parser;
 
 typedef enum Precedence {
     PREC_NONE,
@@ -49,12 +45,10 @@ typedef enum Precedence {
 } Precedence;
 
 typedef bool (*PrefixFunction)(Operand *restrict result,
-                               Parser *restrict parser,
-                               Context *restrict context);
+                               Parser *restrict parser);
 typedef bool (*InfixFunction)(Operand *restrict result,
                               Operand left,
-                              Parser *restrict parser,
-                              Context *restrict context);
+                              Parser *restrict parser);
 
 typedef struct ParseRule {
     PrefixFunction prefix;
@@ -62,21 +56,26 @@ typedef struct ParseRule {
     Precedence     precedence;
 } ParseRule;
 
-static void parser_create(Parser *restrict parser) {
-    assert(parser != NULL);
+void parser_ctor(Parser *restrict parser, Context *context) {
+    exp_assert(parser != NULL);
+    parser->context = context;
     lexer_init(&(parser->lexer));
     parser->curtok = TOK_END;
 }
 
-static void parser_set_view(Parser *restrict parser,
-                            char const *restrict buffer,
-                            u64 length) {
-    assert(parser != NULL);
-    assert(buffer != NULL);
-    lexer_set_view(&(parser->lexer), buffer, length);
+void parser_dtor(Parser *restrict parser) {
+    exp_assert(parser != NULL);
+    parser->context = NULL;
+    lexer_reset(&parser->lexer);
+    parser->curtok = TOK_END;
 }
 
-static bool finished(Parser const *restrict parser) {
+void parser_set_view(Parser *restrict parser, StringView view) {
+    exp_assert(parser != NULL);
+    lexer_set_view(&(parser->lexer), view.ptr, view.length);
+}
+
+bool parser_finished(Parser const *restrict parser) {
     return parser->curtok == TOK_END;
 }
 
@@ -84,14 +83,17 @@ static StringView curtxt(Parser const *restrict parser) {
     return lexer_current_text(&parser->lexer);
 }
 
-static u64 curline(Parser const *restrict parser) {
+u64 parser_current_line(Parser const *restrict parser) {
     return lexer_current_line(&parser->lexer);
 }
 
+u64 parser_current_column(Parser const *restrict parser) {
+    return lexer_current_column(&parser->lexer);
+}
+
 static bool error(Parser const *restrict parser,
-                  Context *restrict context,
                   ErrorCode code) {
-    Error *current_error = context_current_error(context);
+    Error *current_error = context_current_error(parser->context);
     error_assign(current_error, code, lexer_current_text(&parser->lexer));
     return false;
 }
@@ -125,25 +127,21 @@ static ExpectResult expect(Parser *restrict parser, Token token) {
 
 static ParseRule *get_rule(Token token);
 static bool       expression(Operand *restrict result,
-                             Parser *restrict parser,
-                             Context *restrict context);
+                             Parser *restrict parser);
 static bool       parse_precedence(Operand *restrict result,
                                    Precedence precedence,
-                                   Parser *restrict parser,
-                                   Context *restrict context);
+                                   Parser *restrict parser);
 
 static bool parse_type(Type const **restrict result,
-                       Parser *restrict parser,
-                       Context *restrict context);
+                       Parser *restrict parser);
 
 static bool parse_tuple_type(Type const **restrict result,
-                             Parser *restrict parser,
-                             Context *restrict context) {
+                             Parser *restrict parser) {
 
     // an empty tuple type is equivalent to a nil type.
     switch (expect(parser, TOK_NIL)) {
     case EXPECT_RESULT_SUCCESS: {
-        *result = context_nil_type(context);
+        *result = context_nil_type(parser->context);
         return true;
     }
 
@@ -160,7 +158,7 @@ static bool parse_tuple_type(Type const **restrict result,
     bool found_comma = false;
     do {
         Type const *element = NULL;
-        if (!parse_type(&element, parser, context)) { return false; }
+        if (!parse_type(&element, parser)) { return false; }
         assert(element != NULL);
 
         tuple_type_append(&tuple_type, element);
@@ -176,7 +174,7 @@ static bool parse_tuple_type(Type const **restrict result,
     switch (expect(parser, TOK_END_PAREN)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
-        return error(parser, context, ERROR_PARSER_EXPECTED_END_PAREN);
+        return error(parser, ERROR_PARSER_EXPECTED_END_PAREN);
     case EXPECT_RESULT_FAILURE: return false;
     default:                    EXP_UNREACHABLE();
     }
@@ -186,27 +184,34 @@ static bool parse_tuple_type(Type const **restrict result,
         *result = tuple_type.types[0];
         tuple_type_destroy(&tuple_type);
     } else {
-        *result = context_tuple_type(context, tuple_type);
+        *result = context_tuple_type(parser->context, tuple_type);
     }
 
     return true;
 }
 
 static bool parse_type(Type const **restrict result,
-                       Parser *restrict parser,
-                       Context *restrict context) {
+                       Parser *restrict parser) {
 
     switch (parser->curtok) {
     // composite types
-    case TOK_BEGIN_PAREN: return parse_tuple_type(result, parser, context);
+    case TOK_BEGIN_PAREN: return parse_tuple_type(result, parser);
 
     // scalar types
-    case TOK_NIL:       *result = context_nil_type(context); break;
-    case TOK_TYPE_NIL:  *result = context_nil_type(context); break;
-    case TOK_TYPE_BOOL: *result = context_boolean_type(context); break;
-    case TOK_TYPE_I64:  *result = context_i64_type(context); break;
+    case TOK_NIL:
+        *result = context_nil_type(parser->context);
+        break;
+    case TOK_TYPE_NIL:  
+        *result = context_nil_type(parser->context);
+        break;
+    case TOK_TYPE_BOOL:
+        *result = context_boolean_type(parser->context);
+        break;
+    case TOK_TYPE_I64:  
+        *result = context_i64_type(parser->context); 
+        break;
 
-    default: return error(parser, context, ERROR_PARSER_EXPECTED_TYPE);
+    default: return error(parser, ERROR_PARSER_EXPECTED_TYPE);
     }
 
     if (!nexttok(parser)) { return false; } // eat scalar-type
@@ -215,26 +220,25 @@ static bool parse_type(Type const **restrict result,
 
 // formal-argument = identifier ":" type
 static bool parse_formal_argument(Local *restrict arg,
-                                  Parser *restrict parser,
-                                  Context *restrict context) {
+                                  Parser *restrict parser) {
 
     if (!peek(parser, TOK_IDENTIFIER)) {
-        return error(parser, context, ERROR_PARSER_EXPECTED_IDENTIFIER);
+        return error(parser, ERROR_PARSER_EXPECTED_IDENTIFIER);
     }
 
-    ConstantString *name = context_intern(context, curtxt(parser));
+    ConstantString *name = context_intern(parser->context, curtxt(parser));
     if (!nexttok(parser)) { return false; }
 
     switch (expect(parser, TOK_COLON)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
-        return error(parser, context, ERROR_PARSER_EXPECTED_COLON);
+        return error(parser, ERROR_PARSER_EXPECTED_COLON);
     case EXPECT_RESULT_FAILURE: return false;
     default:                    EXP_UNREACHABLE();
     }
 
     Type const *type = NULL;
-    if (!parse_type(&type, parser, context)) { return false; }
+    if (!parse_type(&type, parser)) { return false; }
     assert(type != NULL);
 
     arg->name = constant_string_to_view(name);
@@ -244,8 +248,7 @@ static bool parse_formal_argument(Local *restrict arg,
 
 // formal-argument-list = "(" (formal-argument ("," formal-argument)*)? ")"
 static bool parse_formal_argument_list(Function *restrict body,
-                                       Parser *restrict parser,
-                                       Context *restrict context) {
+                                       Parser *restrict parser) {
     // #note: the nil literal is spelled "()", which is
     // lexically identical to an empty argument list. so we parse it as such
     switch (expect(parser, TOK_NIL)) {
@@ -258,7 +261,7 @@ static bool parse_formal_argument_list(Function *restrict body,
     switch (expect(parser, TOK_BEGIN_PAREN)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
-        return error(parser, context, ERROR_PARSER_EXPECTED_BEGIN_PAREN);
+        return error(parser, ERROR_PARSER_EXPECTED_BEGIN_PAREN);
     case EXPECT_RESULT_FAILURE: return false;
     default:                    EXP_UNREACHABLE();
     }
@@ -270,7 +273,7 @@ static bool parse_formal_argument_list(Function *restrict body,
         do {
             Local *arg = function_declare_argument(body);
 
-            if (!parse_formal_argument(arg, parser, context)) { return false; }
+            if (!parse_formal_argument(arg, parser)) { return false; }
 
             switch (expect(parser, TOK_COMMA)) {
             case EXPECT_RESULT_SUCCESS:         comma_found = true; break;
@@ -283,7 +286,7 @@ static bool parse_formal_argument_list(Function *restrict body,
         switch (expect(parser, TOK_END_PAREN)) {
         case EXPECT_RESULT_SUCCESS: break;
         case EXPECT_RESULT_TOKEN_NOT_FOUND:
-            return error(parser, context, ERROR_PARSER_EXPECTED_END_PAREN);
+            return error(parser, ERROR_PARSER_EXPECTED_END_PAREN);
         case EXPECT_RESULT_FAILURE: return false;
         default:                    EXP_UNREACHABLE();
         }
@@ -297,58 +300,56 @@ static bool parse_formal_argument_list(Function *restrict body,
 
 // return = "return" expression ";"
 static bool return_(Operand *restrict result,
-                    Parser *restrict parser,
-                    Context *restrict context) {
+                    Parser *restrict parser) {
 
     if (!nexttok(parser)) { return false; } // eat "return"
 
-    if (!expression(result, parser, context)) { return false; }
+    if (!expression(result, parser)) { return false; }
 
     switch (expect(parser, TOK_SEMICOLON)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
-        return error(parser, context, ERROR_PARSER_EXPECTED_SEMICOLON);
+        return error(parser, ERROR_PARSER_EXPECTED_SEMICOLON);
     case EXPECT_RESULT_FAILURE: return false;
     default:                    EXP_UNREACHABLE();
     }
 
-    context_emit_return(context, *result);
+    context_emit_return(parser->context, *result);
     return true;
 }
 
 // constant = "const" identifier "=" expression ";"
 static bool let(Operand *restrict result,
-                Parser *restrict parser,
-                Context *restrict context) {
+                Parser *restrict parser) {
     if (!nexttok(parser)) { return false; } // eat 'let'
 
     if (!peek(parser, TOK_IDENTIFIER)) {
-        return error(parser, context, ERROR_PARSER_EXPECTED_IDENTIFIER);
+        return error(parser, ERROR_PARSER_EXPECTED_IDENTIFIER);
     }
-    ConstantString *name = context_intern(context, curtxt(parser));
+    ConstantString *name = context_intern(parser->context, curtxt(parser));
     if (!nexttok(parser)) { return false; }
 
     switch (expect(parser, TOK_EQUAL)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
-        return error(parser, context, ERROR_PARSER_EXPECTED_EQUAL);
+        return error(parser, ERROR_PARSER_EXPECTED_EQUAL);
     case EXPECT_RESULT_FAILURE: return false;
     default:                    EXP_UNREACHABLE();
     }
 
-    if (!expression(result, parser, context)) { return false; }
+    if (!expression(result, parser)) { return false; }
 
     switch (expect(parser, TOK_SEMICOLON)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
-        return error(parser, context, ERROR_PARSER_EXPECTED_SEMICOLON);
+        return error(parser, ERROR_PARSER_EXPECTED_SEMICOLON);
     case EXPECT_RESULT_FAILURE: return false;
     default:                    EXP_UNREACHABLE();
     }
 
-    Operand A = context_emit_load(context, *result);
+    Operand A = context_emit_load(parser->context, *result);
     assert(A.kind == OPERAND_KIND_SSA);
-    Local *local = context_lookup_local(context, A.data.ssa);
+    Local *local = context_lookup_local(parser->context, A.data.ssa);
     local->name  = constant_string_to_view(name);
 
     return true;
@@ -358,20 +359,19 @@ static bool let(Operand *restrict result,
 //           | let
 //           | expression
 static bool statement(Operand *restrict result,
-                      Parser *restrict parser,
-                      Context *restrict context) {
+                      Parser *restrict parser) {
 
     switch (parser->curtok) {
-    case TOK_RETURN: return return_(result, parser, context);
-    case TOK_LET:    return let(result, parser, context);
+    case TOK_RETURN: return return_(result, parser);
+    case TOK_LET:    return let(result, parser);
 
     default: {
-        if (!expression(result, parser, context)) { return false; }
+        if (!expression(result, parser)) { return false; }
 
         switch (expect(parser, TOK_SEMICOLON)) {
         case EXPECT_RESULT_SUCCESS: break;
         case EXPECT_RESULT_TOKEN_NOT_FOUND:
-            return error(parser, context, ERROR_PARSER_EXPECTED_SEMICOLON);
+            return error(parser, ERROR_PARSER_EXPECTED_SEMICOLON);
         case EXPECT_RESULT_FAILURE: return false;
         default:                    EXP_UNREACHABLE();
         }
@@ -382,13 +382,12 @@ static bool statement(Operand *restrict result,
 }
 
 static bool parse_block(Operand *restrict result,
-                        Parser *restrict parser,
-                        Context *restrict context) {
+                        Parser *restrict parser) {
 
     switch (expect(parser, TOK_BEGIN_BRACE)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
-        return error(parser, context, ERROR_PARSER_EXPECTED_BEGIN_BRACE);
+        return error(parser, ERROR_PARSER_EXPECTED_BEGIN_BRACE);
     case EXPECT_RESULT_FAILURE: return false;
     default:                    EXP_UNREACHABLE();
     }
@@ -398,7 +397,7 @@ static bool parse_block(Operand *restrict result,
     case EXPECT_RESULT_TOKEN_NOT_FOUND: {
         bool found_end_brace = false;
         while (!found_end_brace) {
-            if (!statement(result, parser, context)) { return false; }
+            if (!statement(result, parser)) { return false; }
             switch (expect(parser, TOK_END_BRACE)) {
             case EXPECT_RESULT_SUCCESS:         found_end_brace = true; break;
             case EXPECT_RESULT_TOKEN_NOT_FOUND: found_end_brace = false; break;
@@ -415,51 +414,49 @@ static bool parse_block(Operand *restrict result,
 }
 
 static bool function(Operand *restrict result,
-                     Parser *restrict parser,
-                     Context *restrict context) {
+                     Parser *restrict parser) {
 
     if (!nexttok(parser)) { return false; } // eat "fn"
 
     if (!peek(parser, TOK_IDENTIFIER)) {
-        return error(parser, context, ERROR_PARSER_EXPECTED_IDENTIFIER);
+        return error(parser, ERROR_PARSER_EXPECTED_IDENTIFIER);
     }
 
-    ConstantString *name = context_intern(context, curtxt(parser));
+    ConstantString *name = context_intern(parser->context, curtxt(parser));
     if (!nexttok(parser)) { return false; }
 
     Function *body =
-        context_enter_function(context, constant_string_to_view(name));
+        context_enter_function(parser->context,
+                               constant_string_to_view(name));
 
-    if (!parse_formal_argument_list(body, parser, context)) { return false; }
+    if (!parse_formal_argument_list(body, parser)) { return false; }
 
     switch (expect(parser, TOK_RIGHT_ARROW)) {
     case EXPECT_RESULT_SUCCESS:
-        if (!parse_type(&body->return_type, parser, context)) { return false; }
+        if (!parse_type(&body->return_type, parser)) { return false; }
     case EXPECT_RESULT_TOKEN_NOT_FOUND: break;
     case EXPECT_RESULT_FAILURE:         return false;
     default:                            EXP_UNREACHABLE();
     }
 
-    if (!parse_block(result, parser, context)) { return false; }
+    if (!parse_block(result, parser)) { return false; }
 
-    context_leave_function(context);
+    context_leave_function(parser->context);
     return true;
 }
 
 static bool definition(Operand *restrict result,
-                       Parser *restrict parser,
-                       Context *restrict context) {
+                       Parser *restrict parser) {
 
     switch (parser->curtok) {
-    case TOK_FN: return function(result, parser, context);
+    case TOK_FN: return function(result, parser);
 
-    default: return error(parser, context, ERROR_PARSER_EXPECTED_KEYWORD_FN);
+    default: return error(parser, ERROR_PARSER_EXPECTED_KEYWORD_FN);
     }
 }
 
 static bool parse_tuple(Tuple *restrict tuple,
-                        Parser *restrict parser,
-                        Context *restrict context) {
+                        Parser *restrict parser) {
 
     switch (expect(parser, TOK_NIL)) {
     case EXPECT_RESULT_SUCCESS:         return true;
@@ -477,7 +474,7 @@ static bool parse_tuple(Tuple *restrict tuple,
         bool found_comma = false;
         do {
             Operand result;
-            if (!expression(&result, parser, context)) { return false; }
+            if (!expression(&result, parser)) { return false; }
             tuple_append(tuple, result);
 
             switch (expect(parser, TOK_COMMA)) {
@@ -494,7 +491,7 @@ static bool parse_tuple(Tuple *restrict tuple,
         switch (expect(parser, TOK_END_PAREN)) {
         case EXPECT_RESULT_SUCCESS: break;
         case EXPECT_RESULT_TOKEN_NOT_FOUND:
-            return error(parser, context, ERROR_PARSER_EXPECTED_END_PAREN);
+            return error(parser, ERROR_PARSER_EXPECTED_END_PAREN);
         case EXPECT_RESULT_FAILURE: return false;
         default:                    EXP_UNREACHABLE();
         }
@@ -508,70 +505,79 @@ static bool parse_tuple(Tuple *restrict tuple,
 }
 
 static bool parens(Operand *restrict result,
-                   Parser *restrict parser,
-                   Context *restrict context) {
+                   Parser *restrict parser) {
 
     Tuple tuple;
     tuple_create(&tuple);
 
-    if (!parse_tuple(&tuple, parser, context)) { return false; };
+    if (!parse_tuple(&tuple, parser)) { return false; };
 
     if (tuple.size == 0) {
-        *result = context_constants_append(context, value_create_nil());
+        *result = context_constants_append(parser->context,
+                                           value_create_nil());
         tuple_destroy(&tuple);
     } else if (tuple.size == 1) {
         *result = tuple.elements[0];
         tuple_destroy(&tuple);
     } else {
-        *result = context_constants_append(context, value_create_tuple(tuple));
+        *result = context_constants_append(parser->context,
+                                           value_create_tuple(tuple));
     }
 
     return true;
 }
 
 static bool unop(Operand *restrict result,
-                 Parser *restrict parser,
-                 Context *restrict context) {
+                 Parser *restrict parser) {
     Token op = parser->curtok;
     if (!nexttok(parser)) { return false; }
 
-    if (!parse_precedence(result, PREC_UNARY, parser, context)) {
+    if (!parse_precedence(result, PREC_UNARY, parser)) {
         return false;
     }
 
     switch (op) {
-    case TOK_MINUS: *result = context_emit_negate(context, *result); break;
-    default:        EXP_UNREACHABLE();
+    case TOK_MINUS: 
+        *result = context_emit_negate(parser->context, *result);
+        break;
+    default:
+        EXP_UNREACHABLE();
     }
     return true;
 }
 
 static bool binop(Operand *restrict result,
                   Operand left,
-                  Parser *restrict parser,
-                  Context *restrict context) {
+                  Parser *restrict parser) {
     Token      op   = parser->curtok;
     ParseRule *rule = get_rule(op);
     if (!nexttok(parser)) { return false; } // eat the operator
 
-    if (!parse_precedence(
-            result, (Precedence)(rule->precedence + 1), parser, context)) {
+    Precedence precedence = (Precedence)(rule->precedence + 1);
+    if (!parse_precedence(result, precedence, parser)) {
         return false;
     }
     Operand right = *result;
 
     switch (op) {
-    case TOK_DOT:  *result = context_emit_dot(context, left, right); break;
-    case TOK_PLUS: *result = context_emit_add(context, left, right); break;
+    case TOK_DOT:  
+        *result = context_emit_dot(parser->context, left, right);
+        break;
+    case TOK_PLUS: 
+        *result = context_emit_add(parser->context, left, right);
+        break;
     case TOK_MINUS:
-        *result = context_emit_subtract(context, left, right);
+        *result = context_emit_subtract(parser->context, left, right);
         break;
-    case TOK_STAR:  *result = context_emit_multiply(context, left, right); break;
-    case TOK_SLASH: *result = context_emit_divide(context, left, right); break;
+    case TOK_STAR:
+        *result = context_emit_multiply(parser->context, left, right);
+        break;
+    case TOK_SLASH: 
+        *result = context_emit_divide(parser->context, left, right);
+        break;
     case TOK_PERCENT:
-        *result = context_emit_modulus(context, left, right);
+        *result = context_emit_modulus(parser->context, left, right);
         break;
-
     default: EXP_UNREACHABLE();
     }
     return true;
@@ -579,57 +585,56 @@ static bool binop(Operand *restrict result,
 
 static bool call(Operand *restrict result,
                  Operand left,
-                 Parser *restrict parser,
-                 Context *restrict context) {
+                 Parser *restrict parser) {
     Tuple argument_list;
     tuple_create(&argument_list);
 
-    if (!parse_tuple(&argument_list, parser, context)) { return false; }
+    if (!parse_tuple(&argument_list, parser)) { return false; }
 
     Operand actual_arguments =
-        context_constants_append(context, value_create_tuple(argument_list));
+        context_constants_append(parser->context,
+                                 value_create_tuple(argument_list));
 
-    *result = context_emit_call(context, left, actual_arguments);
+    *result = context_emit_call(parser->context, left, actual_arguments);
     return true;
 }
 
 static bool nil(Operand *restrict result,
-                Parser *restrict parser,
-                Context *restrict context) {
+                Parser *restrict parser) {
     assert(peek(parser, TOK_NIL));
     if (!nexttok(parser)) { return false; }
-    *result = context_constants_append(context, value_create_nil());
+    *result = context_constants_append(parser->context,
+                                       value_create_nil());
     return true;
 }
 
 static bool boolean_true(Operand *restrict result,
-                         Parser *restrict parser,
-                         Context *restrict context) {
+                         Parser *restrict parser) {
     assert(peek(parser, TOK_TRUE));
     if (!nexttok(parser)) { return false; }
-    *result = context_constants_append(context, value_create_boolean(true));
+    *result = context_constants_append(parser->context,
+                                       value_create_boolean(true));
     return true;
 }
 
 static bool boolean_false(Operand *restrict result,
-                          Parser *restrict parser,
-                          Context *restrict context) {
+                          Parser *restrict parser) {
     assert(peek(parser, TOK_FALSE));
     if (!nexttok(parser)) { return false; }
-    *result = context_constants_append(context, value_create_boolean(0));
+    *result = context_constants_append(parser->context,
+                                       value_create_boolean(0));
     return true;
 }
 
 static bool integer(Operand *restrict result,
-                    Parser *restrict parser,
-                    Context *restrict context) {
+                    Parser *restrict parser) {
     assert(peek(parser, TOK_INTEGER));
     StringView sv      = curtxt(parser);
     u64        integer = 0;
 
     if (!str_to_u64(&integer, sv.ptr, sv.length)) {
         return error(
-            parser, context, ERROR_PARSER_INTEGER_LITERAL_OUT_OF_RANGE);
+            parser, ERROR_PARSER_INTEGER_LITERAL_OUT_OF_RANGE);
     }
 
     if (!nexttok(parser)) { return false; }
@@ -643,24 +648,25 @@ static bool integer(Operand *restrict result,
 }
 
 static bool identifier(Operand *restrict result,
-                       Parser *restrict parser,
-                       Context *restrict context) {
+                       Parser *restrict parser) {
     assert(peek(parser, TOK_IDENTIFIER));
 
-    ConstantString *name = context_intern(context, curtxt(parser));
+    ConstantString *name = context_intern(parser->context, curtxt(parser));
     if (!nexttok(parser)) { return false; }
 
     Local *local =
-        context_lookup_local_name(context, constant_string_to_view(name));
+        context_lookup_local_name(parser->context,
+                                  constant_string_to_view(name));
     if (local != NULL) {
         *result = operand_ssa(local->ssa);
         return true;
     }
 
     Symbol *global =
-        context_global_symbol_table_at(context, constant_string_to_view(name));
+        context_global_symbol_table_at(parser->context,
+                                       constant_string_to_view(name));
     if (string_view_empty(global->name)) {
-        return error(parser, context, ERROR_ANALYSIS_UNDEFINED_SYMBOL);
+        return error(parser, ERROR_ANALYSIS_UNDEFINED_SYMBOL);
     }
 
     *result = operand_label(name);
@@ -668,21 +674,19 @@ static bool identifier(Operand *restrict result,
 }
 
 static bool expression(Operand *restrict result,
-                       Parser *restrict parser,
-                       Context *restrict context) {
-    return parse_precedence(result, PREC_ASSIGNMENT, parser, context);
+                       Parser *restrict parser) {
+    return parse_precedence(result, PREC_ASSIGNMENT, parser);
 }
 
 static bool parse_precedence(Operand *restrict result,
                              Precedence precedence,
-                             Parser *restrict parser,
-                             Context *restrict context) {
+                             Parser *restrict parser) {
     ParseRule *rule = get_rule(parser->curtok);
     if (rule->prefix == NULL) {
-        return error(parser, context, ERROR_PARSER_EXPECTED_EXPRESSION);
+        return error(parser, ERROR_PARSER_EXPECTED_EXPRESSION);
     }
     // Parse the left hand side of the expression
-    if (!rule->prefix(result, parser, context)) { return false; }
+    if (!rule->prefix(result, parser)) { return false; }
 
     while (1) {
 
@@ -691,7 +695,7 @@ static bool parse_precedence(Operand *restrict result,
         if (precedence > rule->precedence) { break; }
 
         Operand left;
-        if (!rule->infix(&left, *result, parser, context)) { return false; }
+        if (!rule->infix(&left, *result, parser)) { return false; }
 
         *result = left;
     }
@@ -752,6 +756,18 @@ static ParseRule *get_rule(Token token) {
     return &rules[token];
 }
 
+bool parser_prime(Parser *restrict parser) {
+    exp_assert(parser != NULL);
+    return nexttok(parser);
+}
+
+bool parser_advance(Parser *restrict parser) {
+    exp_assert(parser != NULL);
+    Operand result;
+    return definition(&result, parser);
+}
+
+/*
 i32 parse_buffer(char const *restrict buffer,
                  u64 length,
                  Context *restrict context) {
@@ -792,7 +808,7 @@ i32 parse(Context *restrict context, StringView source) {
     string_destroy(&buffer);
     return result;
 }
-
+*/
 #undef TRY
 #undef EXPECT
 #undef NEXTTOK

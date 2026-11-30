@@ -24,6 +24,7 @@
 #include "test_resources.h"
 
 i32 test_parse(StringView path, StringView contents) {
+    i32 result = EXIT_SUCCESS;
     CLIOptions     options;
     cli_options_init(&options);
     string_assign(&options.source, path);
@@ -31,8 +32,29 @@ i32 test_parse(StringView path, StringView contents) {
     context_create(&context);
     context_set_source_path(&context, path);
 
-    i32 result = parse_buffer(contents.ptr, contents.length, &context);
+    Parser parser;
+    parser_ctor(&parser, &context);
+    parser_set_view(&parser, contents);
 
+    if (!parser_prime(&parser)) {
+        error_print(context_current_error(&context),
+                    path,
+                    parser_current_line(&parser));
+        parser_dtor(&parser);
+        result = EXIT_FAILURE;
+    }
+
+    while ((result != EXIT_FAILURE) && !parser_finished(&parser)) {
+        if (!parser_advance(&parser)) {
+            error_print(context_current_error(&context),
+                        path,
+                        parser_current_line(&parser));
+            parser_dtor(&parser);
+            result = EXIT_FAILURE;
+        }
+    }
+
+    parser_dtor(&parser);
     context_destroy(&context);
 
     if (result != EXIT_SUCCESS) {

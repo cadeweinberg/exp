@@ -57,7 +57,7 @@ typedef struct ArtifactPlan {
 } ArtifactPlan;
 
 typedef struct Driver {
- CLIOptions   options;
+    CLIOptions   options;
     ArtifactPlan artifact_plan;
     String       temp_path;
     String       source_path;
@@ -65,6 +65,7 @@ typedef struct Driver {
     String       assembly_path;
     String       object_path;
     String       executable_path;
+    Context      context;
 } Driver;
 
 static void make_artifact_plan(Driver *driver) {
@@ -267,6 +268,17 @@ static void driver_ctor(Driver *restrict driver, i32 argc, char const **argv) {
     parse_cli_options(argc, argv, &driver->options);
     make_artifact_plan(driver);
     make_artifact_paths(driver);
+    context_create(&driver->context);
+    context_set_source_path(&driver->context, 
+                            string_to_view(&driver->source_path));
+    context_set_ir_path(&driver->context, 
+                        string_to_view(&driver->ir_path));
+    context_set_assembly_path(&driver->context, 
+                              string_to_view(&driver->assembly_path));
+    context_set_object_path(&driver->context, 
+                            string_to_view(&driver->object_path));
+    context_set_executable_path(&driver->context,
+                                string_to_view(&driver->executable_path));
 }
 
 static void driver_dtor(Driver *restrict driver) {
@@ -277,32 +289,62 @@ static void driver_dtor(Driver *restrict driver) {
     string_destroy(&driver->assembly_path);
     string_destroy(&driver->object_path);
     string_destroy(&driver->executable_path);
+    context_destroy(&driver->context);
 }
 
-//static void print_compile_actions(Context *restrict context) {
+static i32 parse(Driver *driver) {
+    StringView source_path = string_to_view(&driver->source_path);
+    FILE *source_file = file_open(source_path.ptr, "r");
+    String buffer = string_from_file(source_file);
+    file_close(source_file);
 
-//}
+    Parser parser;
+    parser_ctor(&parser, &driver->context);
+    parser_set_view(&parser, string_to_view(&buffer));
 
-static i32 drive(Driver *driver, Context *context) {
+    if (!parser_prime(&parser)) {
+        error_print(context_current_error(&driver->context),
+                    source_path,
+                    parser_current_line(&parser));
+        parser_dtor(&parser);
+        string_destroy(&buffer);
+        return EXIT_FAILURE;
+    }
+
+    while (!parser_finished(&parser)) {
+        if (!parser_advance(&parser)) {
+            error_print(context_current_error(&driver->context),
+                        source_path,
+                        parser_current_line(&parser));
+            parser_dtor(&parser);
+            string_destroy(&buffer);
+            return EXIT_FAILURE;
+        }
+    }
+
+    parser_dtor(&parser);
+    string_destroy(&buffer);
+    return EXIT_SUCCESS;
+}
+
+static i32 drive(Driver *driver) {
     i32 result = EXIT_FAILURE;
 
     if (alias_check(driver)) {
         return EXIT_FAILURE;
     }
 
-    if ((result = parse(context, 
-                        string_to_view(&driver->source_path)))
-            == EXIT_FAILURE) {
+    if ((result = parse(driver)) != EXIT_SUCCESS) {
         return result;
     }
 
-    if ((result = analyze(context)) != EXIT_SUCCESS) {
+    if ((result = analyze(&driver->context)) != EXIT_SUCCESS) {
         return result;
     }
 
     // if mode == parse early exit
 
-    if ((result = codegen_assembly(context)) != EXIT_SUCCESS) {
+    if ((result = codegen_assembly(&driver->context)) != EXIT_SUCCESS) {
         return result;
     }
 
@@ -310,7 +352,7 @@ static i32 drive(Driver *driver, Context *context) {
         return result;
     }
 
-    if ((result = assemble(context)) != EXIT_SUCCESS) {
+    if ((result = assemble(&driver->context)) != EXIT_SUCCESS) {
         return result;
     }
 
@@ -320,7 +362,7 @@ static i32 drive(Driver *driver, Context *context) {
 
     // if mode == object early exit
 
-    if ((result = link(context)) != EXIT_SUCCESS) {
+    if ((result = link(&driver->context)) != EXIT_SUCCESS) {
         return result;
     }
 
@@ -338,7 +380,10 @@ static void cleanup_artifact(char const *artifact_path,
 }
 
 static void cleanup(Driver *driver) {
-    file_remove(string_to_cstring(&driver->source_path));
+    if (file_exists(string_to_cstring(&driver->source_path))) {
+        file_remove(string_to_cstring(&driver->source_path));
+    }
+
     cleanup_artifact(string_to_cstring(&driver->ir_path),
                      driver->artifact_plan.ir);
     cleanup_artifact(string_to_cstring(&driver->assembly_path),
@@ -358,14 +403,7 @@ i32 compile(i32 argc, char const *argv[]) {
     Context context;
     context_create(&context);
     
-    context_set_source_path(&context, string_to_view(&driver.source_path));
-    context_set_ir_path(&context, string_to_view(&driver.ir_path));
-    context_set_assembly_path(&context, string_to_view(&driver.assembly_path));
-    context_set_object_path(&context, string_to_view(&driver.object_path));
-    context_set_executable_path(&context,
-                                string_to_view(&driver.executable_path));
-
-    // copy the source file.
+        // copy the source file.
     file_copy(string_to_cstring(&driver.source_path),
               string_to_cstring(&driver.options.source));
 
@@ -384,7 +422,7 @@ i32 compile(i32 argc, char const *argv[]) {
     // type generic form, so we can swap out the implementation
     // without modifying the driving code.
 
-    i32 result = drive(&driver, &context);
+    i32 result = drive(&driver);
     cleanup(&driver);
 
     context_destroy(&context);

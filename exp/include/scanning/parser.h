@@ -17,7 +17,10 @@
 #ifndef EXP_FRONTEND_PARSER_H
 #define EXP_FRONTEND_PARSER_H
 
+
 #include "env/context.h"
+#include "scanning/lexer.h"
+#include "support/string_view.h"
 
 /*
   definition = "fn" identifier formal-args "->" type body
@@ -47,21 +50,23 @@
           | "()"
 */
 
-/**
- * @brief Parse the buffer
- *
- * @param buffer the buffer to parse
- * @param length the length of the buffer
- * @param context the context to parse within
- * @return i32 EXIT_FAILURE or EXIT_SUCCESS
- */
-i32 parse_buffer(char const *restrict buffer,
-                 u64 length,
-                 Context *restrict context);
+typedef struct Parser {
+    Context *context;
+    Lexer    lexer;
+    Token    curtok;
+} Parser;
 
-/**
- * @brief Parse the source file into IR owned by the given context
- */
-i32 parse(Context *restrict context, StringView source);
+void parser_ctor(Parser *restrict parser, Context *context);
+void parser_dtor(Parser *restrict parser);
+
+void parser_set_view(Parser *restrict parser, StringView view);
+
+u64 parser_current_line(Parser const *restrict parser);
+u64 parser_current_column(Parser const *restrict parser);
+
+bool parser_finished(Parser const *restrict parser);
+
+bool parser_prime(Parser *restrict parser);
+bool parser_advance(Parser *restrict parser);
 
 #endif // !EXP_FRONTEND_PARSER_H
