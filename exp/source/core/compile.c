@@ -57,7 +57,7 @@ typedef struct ArtifactPlan {
 } ArtifactPlan;
 
 typedef struct Driver {
-    CLIOptions   options;
+ CLIOptions   options;
     ArtifactPlan artifact_plan;
     String       temp_path;
     String       source_path;
@@ -170,6 +170,41 @@ static void override_artifact_path(Driver *driver, StringView override) {
     }
 }
 
+static bool alias_check(Driver *driver) {
+    switch(driver->options.mode) {
+    case EXP_COMPILE_MODE_EXECUTABLE: {
+        if (file_alias(string_to_cstring(&driver->executable_path),
+                       string_to_cstring(&driver->options.source))) {
+            return true;
+        }
+        break;
+    }
+
+    case EXP_COMPILE_MODE_OBJECT: {
+        if (file_alias(string_to_cstring(&driver->object_path),
+                       string_to_cstring(&driver->options.source))) {
+            return true;
+        }
+        break;
+    }
+
+    case EXP_COMPILE_MODE_ASSEMBLY: {
+        if (file_alias(string_to_cstring(&driver->assembly_path),
+                       string_to_cstring(&driver->options.source))) {
+            return true;
+        }
+        break;
+    }
+
+    default: {
+        PANIC("unknown compilation mode");
+        break;
+    }
+    }
+
+    return false;
+}
+
 static void make_artifact_paths(Driver *driver) {
     // the source file can be used to derive the rest of the file names,
     // once the source file has been copied into the temporary directory.
@@ -184,12 +219,12 @@ static void make_artifact_paths(Driver *driver) {
     // primary file goes into the source directory, with the caveat that 
     //  -o overrides this location
 
-    driver->temp_path      = dir_create_temp(SV("tmp"), SV("exp-"));
-    StringView temp        = string_to_view(&driver->temp_path);
-    StringView retain      = path_parent(string_to_view(
-        &driver->options.source));
-    StringView override    = string_to_view(
-        &driver->options.output);
+    driver->temp_path      = dir_create_temp(SV("/tmp"), SV("exp-"));
+    String temp_string     = path_join(
+        string_to_view(&driver->temp_path), SV("unit"));
+    StringView temp        = string_to_view(&temp_string);
+    StringView retain      = string_to_view(&driver->options.source);
+    StringView override    = string_to_view(&driver->options.output);
     StringView source_leaf = path_leaf(string_to_view(
         &driver->options.source));
     driver->source_path    = path_join(string_to_view(&driver->temp_path), 
@@ -222,6 +257,8 @@ static void make_artifact_paths(Driver *driver) {
     if (!string_view_empty(override)) {
         override_artifact_path(driver, override); 
     }
+
+    string_destroy(&temp_string);
 }
 
 static void driver_ctor(Driver *restrict driver, i32 argc, char const **argv) {
@@ -246,6 +283,74 @@ static void driver_dtor(Driver *restrict driver) {
 
 //}
 
+static i32 drive(Driver *driver, Context *context) {
+    i32 result = EXIT_FAILURE;
+
+    if (alias_check(driver)) {
+        return EXIT_FAILURE;
+    }
+
+    if ((result = parse(context, 
+                        string_to_view(&driver->source_path)))
+            == EXIT_FAILURE) {
+        return result;
+    }
+
+    if ((result = analyze(context)) != EXIT_SUCCESS) {
+        return result;
+    }
+
+    // if mode == parse early exit
+
+    if ((result = codegen_assembly(context)) != EXIT_SUCCESS) {
+        return result;
+    }
+
+    if (driver->options.mode == EXP_COMPILE_MODE_ASSEMBLY) {
+        return result;
+    }
+
+    if ((result = assemble(context)) != EXIT_SUCCESS) {
+        return result;
+    }
+
+    if (driver->options.mode == EXP_COMPILE_MODE_OBJECT) {
+        return result;
+    }
+
+    // if mode == object early exit
+
+    if ((result = link(context)) != EXIT_SUCCESS) {
+        return result;
+    }
+
+    return result;
+}
+
+static void cleanup_artifact(char const *artifact_path, 
+                             ArtifactDisposition disposition) {
+    if (disposition == EXP_ARTIFACT_DISPOSITION_TEMPORARY) {
+        if (file_exists(artifact_path)) {
+            file_remove(artifact_path);
+        }
+    }
+    // RETAIN & PRIMARY are not removed
+}
+
+static void cleanup(Driver *driver) {
+    file_remove(string_to_cstring(&driver->source_path));
+    cleanup_artifact(string_to_cstring(&driver->ir_path),
+                     driver->artifact_plan.ir);
+    cleanup_artifact(string_to_cstring(&driver->assembly_path),
+                     driver->artifact_plan.assembly);
+    cleanup_artifact(string_to_cstring(&driver->object_path),
+                     driver->artifact_plan.object);
+    cleanup_artifact(string_to_cstring(&driver->executable_path),
+                     driver->artifact_plan.executable);
+    // always remove the temp directory
+    dir_remove(string_to_cstring(&driver->temp_path));
+}
+
 i32 compile(i32 argc, char const *argv[]) {
     Driver driver;
     driver_ctor(&driver, argc, argv);
@@ -264,8 +369,6 @@ i32 compile(i32 argc, char const *argv[]) {
     file_copy(string_to_cstring(&driver.source_path),
               string_to_cstring(&driver.options.source));
 
-    StringView source = string_to_view(&driver.source_path);
-
     // each of these functions needs to be refactored to use a 
     // yet to be defined internal error system.
     // user errors need to be accumulated.
@@ -275,33 +378,14 @@ i32 compile(i32 argc, char const *argv[]) {
     // calls to as and ld need to have their arguments dynamic
     // and they need to be able to be overriden with different 
     // programs to be called.
+    // parse needs to be moved into core
+    // (scanning can be removed entirely)
+    // the backend code generation should be abstracted into a 
+    // type generic form, so we can swap out the implementation
+    // without modifying the driving code.
 
-    i32 result = EXIT_FAILURE;
-    if ((result = parse(&context, source)) == EXIT_FAILURE) {
-        return result;
-    }
-
-    if ((result = analyze(&context)) != EXIT_SUCCESS) {
-        return result;
-    }
-
-    // if mode == parse early exit
-
-    if ((result = codegen_assembly(&context)) != EXIT_SUCCESS) {
-        return result;
-    }
-
-    // if mode == assembly early exit
-
-    if ((result = assemble(&context)) != EXIT_SUCCESS) {
-        return result;
-    }
-
-    // if mode == object early exit
-
-    if ((result = link(&context)) != EXIT_SUCCESS) {
-        return result;
-    }
+    i32 result = drive(&driver, &context);
+    cleanup(&driver);
 
     context_destroy(&context);
     driver_dtor(&driver);

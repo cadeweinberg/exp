@@ -30,12 +30,41 @@
 #include <unistd.h>
 #include <assert.h>
 #include <string.h>
+#include <errno.h>
 
 #include "support/assert.h"
 #include "support/allocation.h"
 #include "support/io.h"
 #include "support/numeric_conversions.h"
 #include "support/panic.h"
+
+bool file_alias(char const *restrict a, char const *restrict b) {
+    size_t alen = strlen(a);
+    size_t blen = strlen(b);
+    if (alen == blen) {
+        if (strncmp(a, b, alen) == 0) {
+            return true;
+        }
+    }
+
+    struct stat ast;
+    if (stat(a, &ast) < 0) {
+        if (errno == ENOENT) {
+            return false;
+        }
+        PANIC_ERRNO("stat");
+    }
+
+    struct stat bst;
+    if (stat(b, &bst) < 0) {
+        if (errno == ENOENT) {
+            return false;
+        }
+        PANIC_ERRNO("stat");
+    }
+
+    return ast.st_dev == bst.st_dev && ast.st_ino == bst.st_ino;
+}
 
 FILE *file_open(char const *restrict path, char const *restrict modes) {
     assert(path != NULL);
