@@ -17,6 +17,7 @@
  * along with exp.  If not, see <https://www.gnu.org/licenses/>.
  */
 #include <stdlib.h>
+#include <string.h>
 
 #include "core/analyze.h"
 #include "core/assemble.h"
@@ -26,100 +27,283 @@
 #include "env/cli_options.h"
 #include "env/context.h"
 #include "scanning/parser.h"
+#include "support/dir.h"
 #include "support/io.h"
 #include "support/message.h"
+#include "support/path.h"
+#include "support/panic.h"
 
-static void print_compile_actions(Context *restrict context) {
-    if (context_shall_create_ir_artifact(context)) {
-        trace(SV("create ir artifact:"), stdout);
-        trace(context_ir_path(context), stdout);
+
+// #TODO: are these best as defines?
+#define EXP_IR_EXTENSION  ".eir"
+#define EXP_ASM_EXTENSION ".s"
+#define EXP_OBJ_EXTENSION ".o"
+#define EXP_EXE_EXTENSION ""
+#define EXP_LIB_EXTENSION ".a"
+
+typedef enum ArtifactDisposition {
+    EXP_ARTIFACT_DISPOSITION_UNUSED,
+    EXP_ARTIFACT_DISPOSITION_TEMPORARY,
+    EXP_ARTIFACT_DISPOSITION_RETAINED,
+    EXP_ARTIFACT_DISPOSITION_PRIMARY,
+} ArtifactDisposition;
+
+typedef struct ArtifactPlan {
+    ArtifactDisposition ir;
+    ArtifactDisposition assembly;
+    ArtifactDisposition object;
+    // ArtifactDisposition library;
+    ArtifactDisposition executable;
+} ArtifactPlan;
+
+typedef struct Driver {
+    CLIOptions   options;
+    ArtifactPlan artifact_plan;
+    String       temp_path;
+    String       source_path;
+    String       ir_path;
+    String       assembly_path;
+    String       object_path;
+    String       executable_path;
+} Driver;
+
+static void make_artifact_plan(Driver *driver) {
+    if (driver->options.keep & EXP_ARTIFACT_RETAIN_IR) {
+        driver->artifact_plan.ir = EXP_ARTIFACT_DISPOSITION_RETAINED;
     }
 
-    if (context_shall_create_assembly_artifact(context)) {
-        trace(SV("create assembly artifact:"), stdout);
-        trace(context_assembly_path(context), stdout);
+    switch (driver->options.mode) {
+    case EXP_COMPILE_MODE_ASSEMBLY: {
+        driver->artifact_plan.assembly = EXP_ARTIFACT_DISPOSITION_PRIMARY;
+        if ((driver->options.keep & EXP_ARTIFACT_RETAIN_OBJECT)) {
+            PANIC("Unable to retain artifacts not created during mode");
+        }
+        break;
     }
 
-    if (context_shall_create_object_artifact(context)) {
-        trace(SV("create object artifact:"), stdout);
-        trace(context_object_path(context), stdout);
+    case EXP_COMPILE_MODE_OBJECT: {
+        driver->artifact_plan.assembly = 
+            (driver->options.keep & EXP_ARTIFACT_RETAIN_ASSEMBLY) ?
+                EXP_ARTIFACT_DISPOSITION_RETAINED :
+                EXP_ARTIFACT_DISPOSITION_TEMPORARY;
+        driver->artifact_plan.object   = EXP_ARTIFACT_DISPOSITION_PRIMARY;
+        break;
     }
 
-    if (context_shall_create_executable_artifact(context)) {
-        trace(SV("create executable artifact:"), stdout);
-        trace(context_executable_path(context), stdout);
+    case EXP_COMPILE_MODE_EXECUTABLE: {
+        driver->artifact_plan.assembly   = 
+            (driver->options.keep & EXP_ARTIFACT_RETAIN_ASSEMBLY) ?
+                EXP_ARTIFACT_DISPOSITION_RETAINED :
+                EXP_ARTIFACT_DISPOSITION_TEMPORARY;
+        driver->artifact_plan.object     = 
+            (driver->options.keep & EXP_ARTIFACT_RETAIN_OBJECT) ?
+                EXP_ARTIFACT_DISPOSITION_RETAINED :
+                EXP_ARTIFACT_DISPOSITION_TEMPORARY;
+        driver->artifact_plan.executable = EXP_ARTIFACT_DISPOSITION_PRIMARY;
+        break;
     }
 
-    if (context_shall_cleanup_ir_artifact(context)) {
-        trace(SV("cleanup ir artifact"), stdout);
-    }
-
-    if (context_shall_cleanup_assembly_artifact(context)) {
-        trace(SV("cleanup assembly artifact"), stdout);
-    }
-
-    if (context_shall_cleanup_object_artifact(context)) {
-        trace(SV("cleanup object artifact"), stdout);
+    default:
+        PANIC("unknown cli option compile mode");
+        break;
     }
 }
 
-static i32 compile_context(Context *restrict c) {
-    if (parse_source(c) == EXIT_FAILURE) { return EXIT_FAILURE; }
+static void make_artifact_path(String *out,
+                               StringView extension,
+                               StringView temp,
+                               StringView retain,
+                               ArtifactDisposition disposition) {
+    switch (disposition) {
+    case EXP_ARTIFACT_DISPOSITION_UNUSED: {
+        *out = string_create();
+        break;
+    }
 
-    if (analyze(c) == EXIT_FAILURE) { return EXIT_FAILURE; }
+    case EXP_ARTIFACT_DISPOSITION_TEMPORARY: {
+        *out = path_with_extension(temp, extension);
+        break;
+    }
 
-    return EXIT_SUCCESS;
+    case EXP_ARTIFACT_DISPOSITION_RETAINED: {
+        *out = path_with_extension(retain, extension);
+        break;
+    }
+
+    // the primary artifact is normally, the only one that is 
+    // retained. it just also has the special honor of being the 
+    // last one we create during a mode. It's the goal/target artifact
+    // during a compilation mode
+    case EXP_ARTIFACT_DISPOSITION_PRIMARY: {
+        *out = path_with_extension(retain, extension);
+        break;
+    }
+
+    default: {
+        PANIC("unknown artifact disposition");
+        break;
+    }
+    }
 }
+
+static void override_artifact_path(Driver *driver, StringView override) {
+    switch (driver->options.mode) {
+    case EXP_COMPILE_MODE_EXECUTABLE: {
+        string_assign(&driver->executable_path, override);
+        break;
+    }
+
+    case EXP_COMPILE_MODE_OBJECT: {
+        string_assign(&driver->object_path, override);
+        break;
+    }
+
+    case EXP_COMPILE_MODE_ASSEMBLY: {
+        string_assign(&driver->assembly_path, override);
+        break;
+    }
+
+    default: {
+        PANIC("unknown compilation mode");
+        break;
+    }
+    }
+}
+
+static void make_artifact_paths(Driver *driver) {
+    // the source file can be used to derive the rest of the file names,
+    // once the source file has been copied into the temporary directory.
+    // any files that we want to retain, by default, can have their paths 
+    // derived from the original source file path. 
+    // The output file path describes the file path of only the primary 
+    // output file. once we allow the specification of a path for each 
+    // build artifact, then we will simply have a single choice per output
+    // file.
+    // in short, temporary files go into the temp directory
+    // retain files go into the source directory
+    // primary file goes into the source directory, with the caveat that 
+    //  -o overrides this location
+
+    driver->temp_path      = dir_create_temp(SV("tmp"), SV("exp-"));
+    StringView temp        = string_to_view(&driver->temp_path);
+    StringView retain      = path_parent(string_to_view(
+        &driver->options.source));
+    StringView override    = string_to_view(
+        &driver->options.output);
+    StringView source_leaf = path_leaf(string_to_view(
+        &driver->options.source));
+    driver->source_path    = path_join(string_to_view(&driver->temp_path), 
+                                       source_leaf);
+
+    make_artifact_path(&driver->ir_path,
+                       SV(EXP_IR_EXTENSION),
+                       temp,
+                       retain,
+                       driver->artifact_plan.ir);
+
+    make_artifact_path(&driver->assembly_path,
+                       SV(EXP_ASM_EXTENSION),
+                       temp,
+                       retain,
+                       driver->artifact_plan.assembly);
+
+    make_artifact_path(&driver->object_path,
+                       SV(EXP_OBJ_EXTENSION),
+                       temp,
+                       retain,
+                       driver->artifact_plan.object);
+
+    make_artifact_path(&driver->executable_path,
+                       SV(EXP_EXE_EXTENSION),
+                       temp, 
+                       retain,
+                       driver->artifact_plan.executable);
+
+    if (!string_view_empty(override)) {
+        override_artifact_path(driver, override); 
+    }
+}
+
+static void driver_ctor(Driver *restrict driver, i32 argc, char const **argv) {
+    memset(driver, 0, sizeof(Driver));
+    cli_options_init(&driver->options);
+    parse_cli_options(argc, argv, &driver->options);
+    make_artifact_plan(driver);
+    make_artifact_paths(driver);
+}
+
+static void driver_dtor(Driver *restrict driver) {
+    cli_options_destroy(&driver->options);
+    string_destroy(&driver->temp_path);
+    string_destroy(&driver->source_path);
+    string_destroy(&driver->ir_path);
+    string_destroy(&driver->assembly_path);
+    string_destroy(&driver->object_path);
+    string_destroy(&driver->executable_path);
+}
+
+//static void print_compile_actions(Context *restrict context) {
+
+//}
 
 i32 compile(i32 argc, char const *argv[]) {
-    CLIOptions cli_options;
-    cli_options_init(&cli_options);
+    Driver driver;
+    driver_ctor(&driver, argc, argv);
+
     Context context;
-    parse_cli_options(argc, argv, &cli_options);
-    context_create(&context,
-                   &cli_options.context_options,
-                   string_to_view(&cli_options.source));
+    context_create(&context);
+    
+    context_set_source_path(&context, string_to_view(&driver.source_path));
+    context_set_ir_path(&context, string_to_view(&driver.ir_path));
+    context_set_assembly_path(&context, string_to_view(&driver.assembly_path));
+    context_set_object_path(&context, string_to_view(&driver.object_path));
+    context_set_executable_path(&context,
+                                string_to_view(&driver.executable_path));
 
-    if (context_shall_prolix(&context)) {
-        message(MESSAGE_STATUS, NULL, 0, SV("prolix mode enabled"), stdout);
-        print_compile_actions(&context);
+    // copy the source file.
+    file_copy(string_to_cstring(&driver.source_path),
+              string_to_cstring(&driver.options.source));
+
+    StringView source = string_to_view(&driver.source_path);
+
+    // each of these functions needs to be refactored to use a 
+    // yet to be defined internal error system.
+    // user errors need to be accumulated.
+    // the kind of assembly we produce needs to be specified
+    //  (ir, machine)
+    //  as well as the dialect (x86, RISCV, ARM, etc...)
+    // calls to as and ld need to have their arguments dynamic
+    // and they need to be able to be overriden with different 
+    // programs to be called.
+
+    i32 result = EXIT_FAILURE;
+    if ((result = parse(&context, source)) == EXIT_FAILURE) {
+        return result;
     }
 
-    i32 result = compile_context(&context);
-
-    if ((result != EXIT_FAILURE) &&
-        context_shall_create_ir_artifact(&context)) {
-        result |= codegen_ir(&context);
+    if ((result = analyze(&context)) != EXIT_SUCCESS) {
+        return result;
     }
 
-    if ((result != EXIT_FAILURE) &&
-        context_shall_create_assembly_artifact(&context)) {
-        result |= codegen_assembly(&context);
+    // if mode == parse early exit
+
+    if ((result = codegen_assembly(&context)) != EXIT_SUCCESS) {
+        return result;
     }
 
-    if ((result != EXIT_FAILURE) &&
-        context_shall_create_object_artifact(&context)) {
-        result |= assemble(&context);
+    // if mode == assembly early exit
+
+    if ((result = assemble(&context)) != EXIT_SUCCESS) {
+        return result;
     }
 
-    if ((result != EXIT_FAILURE) &&
-        context_shall_create_executable_artifact(&context)) {
-        result |= link(&context);
-    }
+    // if mode == object early exit
 
-    if (context_shall_cleanup_assembly_artifact(&context) &&
-        (result != EXIT_FAILURE)) {
-        StringView asm_path = context_assembly_path(&context);
-        file_remove(asm_path.ptr);
-    }
-
-    if (context_shall_cleanup_object_artifact(&context) &&
-        (result != EXIT_FAILURE)) {
-        StringView obj_path = context_object_path(&context);
-        file_remove(obj_path.ptr);
+    if ((result = link(&context)) != EXIT_SUCCESS) {
+        return result;
     }
 
     context_destroy(&context);
-    cli_options_destroy(&cli_options);
+    driver_dtor(&driver);
     return result;
 }

@@ -26,20 +26,15 @@
 #include "support/message.h"
 
 void cli_options_init(CLIOptions *restrict cli_options) {
-    cli_options->context_options.prolix                     = false;
-    cli_options->context_options.create_ir_artifact         = false;
-    cli_options->context_options.create_assembly_artifact   = true;
-    cli_options->context_options.create_object_artifact     = true;
-    cli_options->context_options.create_library_artifact    = false;
-    cli_options->context_options.create_executable_artifact = true;
-    cli_options->context_options.cleanup_ir_artifact        = false;
-    cli_options->context_options.cleanup_assembly_artifact  = true;
-    cli_options->context_options.cleanup_object_artifact    = true;
+    memset(cli_options, 0, sizeof(CLIOptions));
     string_initialize(&cli_options->source);
+    string_initialize(&cli_options->output);
 }
 
 void cli_options_destroy(CLIOptions *restrict cli_options) {
     string_destroy(&cli_options->source);
+    string_destroy(&cli_options->output);
+    memset(cli_options, 0, sizeof(CLIOptions));
 }
 
 #if defined(EXP_HOST_SYSTEM_LINUX)
@@ -63,7 +58,7 @@ static void print_help(FILE *file) {
 void parse_cli_options(i32         argc,
                        char const *argv[],
                        CLIOptions *restrict cli_options) {
-    static char const *short_options = "hvpcs";
+    static char const *short_options = "hvpcso:";
 
     i32 option = 0;
     while ((option = getopt(argc, (char *const *)argv, short_options)) != -1) {
@@ -81,22 +76,33 @@ void parse_cli_options(i32         argc,
         }
 
         case 'p': {
-            cli_options->context_options.prolix = true;
+            cli_options->prolix = true;
             break;
         }
 
         case 'c': {
-            cli_options->context_options.create_executable_artifact = false;
-            cli_options->context_options.cleanup_object_artifact    = false;
+            cli_options->mode = EXP_COMPILE_MODE_OBJECT;
             break;
         }
 
         case 's': {
-            cli_options->context_options.create_executable_artifact = false;
-            cli_options->context_options.create_object_artifact     = false;
-            cli_options->context_options.cleanup_assembly_artifact  = false;
-            cli_options->context_options.cleanup_object_artifact    = false;
+            cli_options->mode = EXP_COMPILE_MODE_ASSEMBLY;
             break;
+        }
+
+        case 'o': {
+            if (optarg[0] == '\0') {
+                message(MESSAGE_ERROR, NULL, 0,
+                        SV("-o requires a non-empty output path"), stderr);
+                exit(EXIT_FAILURE);
+            }
+            string_assign(&cli_options->output, 
+                          string_view_from_cstring(optarg));
+            break;
+        }
+
+        case '?': {
+            exit(EXIT_FAILURE);
         }
 
         default: {
@@ -123,7 +129,7 @@ void parse_cli_options(i32         argc,
                 SV("an input file must be specified.\n"),
                 stderr);
         exit(EXIT_SUCCESS);
-    }
+    } 
 }
 
 #else

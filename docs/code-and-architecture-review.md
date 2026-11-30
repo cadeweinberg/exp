@@ -10,6 +10,9 @@ lowering for wide `i64` immediates.
 
 ### P1 — Lexer reads beyond the source buffer
 
+- [x] fixed, lexer has been modified internally so it does not read past the 
+end of any view it is working with.
+
 AddressSanitizer reported a heap-buffer-overflow in both the parser test and the
 end-to-end compiler test on the existing
 [line-comment fixture](../test/resources/comment/line_comment.123.exp). The
@@ -82,6 +85,10 @@ Sources [process.c, status handling](../exp/source/support/process.c#L50) ·
 [test_exp.c, resource execution](../test/libexp_test/test_exp.c#L96)
 
 ### P2 — Debug configuration omits sanitizers
+
+- [x] removed cmake generator expressions from configuration.
+    Sanitize and Profile are now required to be specified if that build 
+    configuration is desired.
 
 The generated Ninja flags for a fresh Debug build contain no sanitizer flags.
 The explicit Sanitize configuration includes them. CMake evaluates the `if()`

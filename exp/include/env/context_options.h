@@ -19,20 +19,36 @@
 
 #include <stdbool.h>
 
+#include "support/scalar.h"
+
+/**
+ * @brief Represents the mode the compiler is in. Used to specify the stopping
+ * point of the compiler, and the produced artifact.
+ */
+typedef enum CompileMode {
+    EXP_COMPILE_MODE_EXECUTABLE,
+    // EXP_COMPILE_MODE_LIBRARY,
+    EXP_COMPILE_MODE_OBJECT,
+    EXP_COMPILE_MODE_ASSEMBLY,
+} CompileMode;
+
+/**
+ * @brief Represents which intermediate or final artifacts to retain.
+ */
+typedef enum ArtifactRetentionFlag {
+    EXP_ARTIFACT_RETAIN_IR       = 1u << 0,
+    EXP_ARTIFACT_RETAIN_ASSEMBLY = 1u << 1,
+    EXP_ARTIFACT_RETAIN_OBJECT   = 1u << 2,
+} ArtifactRetentionFlag;
+
 /**
  * @brief holds the options available that affect the compilation
  * of a given context.
  */
-typedef struct ContextOptions {
-    bool prolix                     : 1;
-    bool create_ir_artifact         : 1;
-    bool create_assembly_artifact   : 1;
-    bool create_object_artifact     : 1;
-    bool create_executable_artifact : 1;
-    bool create_library_artifact    : 1;
-    bool cleanup_ir_artifact        : 1;
-    bool cleanup_assembly_artifact  : 1;
-    bool cleanup_object_artifact    : 1;
+typedef struct Contextptions {
+    u8   mode;
+    u8   keep;
+    bool prolix;
 } ContextOptions;
 
 #endif // !EXP_ENV_CONTEXT_OPTIONS_H

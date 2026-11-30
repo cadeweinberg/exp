@@ -16,13 +16,23 @@
  * You should have received a copy of the GNU General Public License
  * along with exp.  If not, see <http://www.gnu.org/licenses/>.
  */
-#include <assert.h>
-#include <stdlib.h>
+
+#include "support/config.h"
+
+#if defined(EXP_HOST_SYSTEM_LINUX)
+#define _GNU_SOURCE
+#define _FILE_OFFSET_BITS 63
 #include <stdio.h>
+#include <stdlib.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <assert.h>
 #include <string.h>
 
 #include "support/assert.h"
-#include "support/config.h"
+#include "support/allocation.h"
 #include "support/io.h"
 #include "support/numeric_conversions.h"
 #include "support/panic.h"
@@ -71,10 +81,40 @@ u64 file_read(char *restrict buffer, u64 length, FILE *restrict stream) {
     return count;
 }
 
-#if defined(EXP_HOST_SYSTEM_LINUX)
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
+
+
+
+void file_copy(char const *restrict target, char const *restrict source) {
+    int in = open(source, O_RDONLY);
+    if (in < 0) { PANIC_ERRNO("open"); }
+
+    struct stat st;
+    if (fstat(in, &st) < 0) {
+        close(in);
+        PANIC_ERRNO("fstat");
+    }
+
+    int out = open(target, O_WRONLY | O_CREAT | O_TRUNC, st.st_mode & 0777);
+    if (out < 0) {
+        close(out);
+        PANIC_ERRNO("open");
+    }
+
+    ssize_t ret;
+    off_t len = st.st_size;
+    do {
+        ret = copy_file_range(in, NULL, out, NULL, (size_t)len, 0);
+        if (ret < 0) {
+            close(in);
+            close(out);
+            PANIC_ERRNO("copy_file_range");
+        }
+        len -= ret;
+    } while(len > 0 && ret > 0);
+
+    close(in);
+    close(out);
+}
 
 u64 file_length(FILE *restrict file) {
     i32 fd = fileno(file);
@@ -91,6 +131,8 @@ bool file_exists(char const *restrict path) {
 }
 
 #else
+#error "unsupported host OS"
+/*
 u64 file_length(FILE *restrict file) {
     if (fseek(file, 0L, SEEK_END) != 0) { PANIC_ERRNO("fseek failed"); }
 
@@ -110,4 +152,5 @@ bool file_exists(char const *restrict path) {
     } 
     return false;
 }
+*/
 #endif

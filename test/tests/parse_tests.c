@@ -24,9 +24,12 @@
 #include "test_resources.h"
 
 i32 test_parse(StringView path, StringView contents) {
-    ContextOptions options = {};
+    CLIOptions     options;
+    cli_options_init(&options);
+    string_assign(&options.source, path);
     Context        context;
-    context_create(&context, &options, path);
+    context_create(&context);
+    context_set_source_path(&context, path);
 
     i32 result = parse_buffer(contents.ptr, contents.length, &context);
 

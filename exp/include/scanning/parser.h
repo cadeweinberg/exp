@@ -60,8 +60,8 @@ i32 parse_buffer(char const *restrict buffer,
                  Context *restrict context);
 
 /**
- * @brief Parse the source file associated with the context
+ * @brief Parse the source file into IR owned by the given context
  */
-i32 parse_source(Context *restrict context);
+i32 parse(Context *restrict context, StringView source);
 
 #endif // !EXP_FRONTEND_PARSER_H

@@ -27,44 +27,17 @@
 #include "support/config.h"
 #include "support/io.h"
 #include "support/string_view.h"
+#include "support/path.h"
 
-#define EXP_IR_EXTENSION  "eir"
-#define EXP_ASM_EXTENSION "s"
-#define EXP_OBJ_EXTENSION "o"
-#define EXP_EXE_EXTENSION ""
-#define EXP_LIB_EXTENSION "a"
-
-static void generate_path_from_source(String *restrict target,
-                                      StringView source_path,
-                                      StringView extension) {
-    string_assign(target, source_path);
-    string_replace_extension(target, extension);
-}
-
-void context_create(Context *restrict context,
-                    ContextOptions *restrict options,
-                    StringView source_path) {
+void context_create(Context *restrict context) {
     assert(context != nullptr);
-    assert(options != nullptr);
-    assert(!string_view_empty(source_path));
-    context->options = *options;
+    //context->options = options->context_options;
     string_initialize(&(context->source_path));
     string_initialize(&(context->ir_path));
     string_initialize(&(context->assembly_path));
     string_initialize(&(context->object_path));
     string_initialize(&(context->executable_path));
     string_initialize(&(context->library_path));
-    string_assign(&(context->source_path), source_path);
-    generate_path_from_source(
-        &(context->ir_path), source_path, SV(EXP_IR_EXTENSION));
-    generate_path_from_source(
-        &(context->assembly_path), source_path, SV(EXP_ASM_EXTENSION));
-    generate_path_from_source(
-        &(context->object_path), source_path, SV(EXP_OBJ_EXTENSION));
-    generate_path_from_source(
-        &(context->executable_path), source_path, SV(EXP_EXE_EXTENSION));
-    generate_path_from_source(
-        &(context->library_path), source_path, SV(EXP_LIB_EXTENSION));
     context->current_function    = nullptr;
     context->current_error       = error_create();
     context->global_symbol_table = symbol_table_create();
@@ -90,7 +63,7 @@ void context_destroy(Context *context) {
     error_destroy(&context->current_error);
     context->current_function = nullptr;
 }
-
+/*
 bool context_shall_prolix(Context const *context) {
     assert(context != nullptr);
     return context->options.prolix;
@@ -124,14 +97,9 @@ bool context_shall_cleanup_object_artifact(Context const *context) {
     assert(context != nullptr);
     return context->options.cleanup_object_artifact;
 }
-
+*/
 void context_create_ir_artifact(Context *restrict context) {
     assert(context != NULL);
-
-    String ir_path;
-    string_initialize(&ir_path);
-    generate_path_from_source(
-        &ir_path, string_to_view(&context->source_path), SV(EXP_IR_EXTENSION));
 
     String contents;
     string_initialize(&contents);
@@ -150,11 +118,10 @@ void context_create_ir_artifact(Context *restrict context) {
         }
     }
 
-    FILE *ir_file = file_open(string_to_cstring(&ir_path), "w");
+    FILE *ir_file = file_open(string_to_cstring(&context->ir_path), "w");
     file_write(string_to_view(&contents), ir_file);
     file_close(ir_file);
     string_destroy(&contents);
-    string_destroy(&ir_path);
 }
 
 void context_create_assembly_artifact(Context *restrict context) {
@@ -176,6 +143,31 @@ void context_create_executable_artifact(Context *restrict context);
 void context_cleanup_ir_artifact(Context *restrict context);
 void context_cleanup_assembly_artifact(Context *restrict context);
 void context_cleanup_object_artifact(Context *restrict context);
+
+void context_set_source_path(Context *restrict context, StringView path) {
+    assert(context != nullptr);
+    string_assign(&context->source_path, path);
+}
+
+void context_set_ir_path(Context *restrict context, StringView path) {
+    assert(context != nullptr);
+    string_assign(&context->ir_path, path);
+}
+
+void context_set_assembly_path(Context *restrict context, StringView path) {
+    assert(context != nullptr);
+    string_assign(&context->assembly_path, path);
+}
+
+void context_set_object_path(Context *restrict context, StringView path) {
+    assert(context != nullptr);
+    string_assign(&context->object_path, path);
+}
+
+void context_set_executable_path(Context *restrict context, StringView path) {
+    assert(context != nullptr);
+    string_assign(&context->executable_path, path);
+}
 
 StringView context_source_path(Context const *restrict context) {
     assert(context != nullptr);

@@ -18,7 +18,7 @@
 #define EXP_ENV_CONTEXT_H
 
 #include "env/constants.h"
-#include "env/context_options.h"
+#include "env/cli_options.h"
 #include "env/error.h"
 #include "env/string_interner.h"
 #include "env/symbol_table.h"
@@ -29,7 +29,6 @@
  *
  */
 typedef struct Context {
-    ContextOptions options;
     String         source_path;
     String         ir_path;
     String         assembly_path;
@@ -52,12 +51,11 @@ typedef struct Context {
  * @param options
  * @return Context
  */
-void context_create(Context *restrict context,
-                    ContextOptions *restrict options,
-                    StringView source_path);
+void context_create(Context *restrict context);
 void context_destroy(Context *restrict context);
 
 // context options functions
+/*
 bool context_shall_prolix(Context const *context);
 bool context_shall_create_ir_artifact(Context const *restrict context);
 bool context_shall_create_assembly_artifact(Context const *restrict context);
@@ -66,6 +64,7 @@ bool context_shall_create_executable_artifact(Context const *restrict context);
 bool context_shall_cleanup_ir_artifact(Context const *restrict context);
 bool context_shall_cleanup_assembly_artifact(Context const *restrict context);
 bool context_shall_cleanup_object_artifact(Context const *restrict context);
+*/
 
 void context_create_ir_artifact(Context *restrict context);
 void context_create_assembly_artifact(Context *restrict context);
@@ -75,6 +74,11 @@ void context_cleanup_ir_artifact(Context *restrict context);
 void context_cleanup_assembly_artifact(Context *restrict context);
 void context_cleanup_object_artifact(Context *restrict context);
 
+void context_set_source_path(Context *restrict context, StringView path);
+void context_set_ir_path(Context *restrict context, StringView path);
+void context_set_assembly_path(Context *restrict context, StringView path);
+void context_set_object_path(Context *restrict context, StringView path);
+void context_set_executable_path(Context *restrict context, StringView path);
 StringView context_source_path(Context const *restrict context);
 StringView context_ir_path(Context const *restrict context);
 StringView context_assembly_path(Context const *restrict context);

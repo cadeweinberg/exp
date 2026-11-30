@@ -782,10 +782,9 @@ i32 parse_buffer(char const *restrict buffer,
     return EXIT_SUCCESS;
 }
 
-i32 parse_source(Context *restrict context) {
+i32 parse(Context *restrict context, StringView source) {
     assert(context != NULL);
-    StringView path   = context_source_path(context);
-    FILE      *file   = file_open(path.ptr, "r");
+    FILE      *file   = file_open(source.ptr, "r");
     String     buffer = string_from_file(file);
     file_close(file);
     i32 result =

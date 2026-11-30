@@ -17,12 +17,36 @@
 #ifndef EXP_UTILITY_CLI_OPTIONS_H
 #define EXP_UTILITY_CLI_OPTIONS_H
 
-#include "env/context_options.h"
+//#include "env/context_options.h"
+#include "support/scalar.h"
 #include "support/string.h"
 
+/**
+ * @brief Represents the mode the compiler is in. Used to specify the stopping
+ * point of the compiler, and the produced artifact.
+ */
+typedef enum CompileMode {
+    EXP_COMPILE_MODE_EXECUTABLE,
+    // EXP_COMPILE_MODE_LIBRARY,
+    EXP_COMPILE_MODE_OBJECT,
+    EXP_COMPILE_MODE_ASSEMBLY,
+} CompileMode;
+
+/**
+ * @brief Represents which intermediate or final artifacts to retain.
+ */
+typedef enum ArtifactRetentionFlag {
+    EXP_ARTIFACT_RETAIN_IR       = 1u << 0,
+    EXP_ARTIFACT_RETAIN_ASSEMBLY = 1u << 1,
+    EXP_ARTIFACT_RETAIN_OBJECT   = 1u << 2,
+} ArtifactRetentionFlag;
+
 typedef struct CLIOptions {
-    ContextOptions context_options;
-    String         source;
+    u8     mode;
+    u8     keep;
+    bool   prolix;
+    String source;
+    String output;
 } CLIOptions;
 
 void cli_options_init(CLIOptions *restrict cli_options);
