@@ -1,17 +1,74 @@
 # exp code and architecture review
 
-This review covers revision `a94a31b` on Linux x86-64, from CLI argument
-handling through parsing, type and lifetime analysis, x86-64 lowering, assembly,
-linking, and the test harness. The first fixes should address the lexer’s
-out-of-bounds read, the driver’s deletion of pre-existing files, and x86
-lowering for wide `i64` immediates.
+The original review covered revision `a94a31b` on Linux x86-64. This document
+tracks follow-up work through `9ac991a`. The primary goal moving forward is
+to use EXP to study how compiler architecture choices affect performance.
+
+## Continuing work checklist
+
+### Research infrastructure and experiments
+
+- [ ] Use the current direct-to-bytecode implementation as a baseline.
+  Build a repeatable profiling suite with representative workloads and record
+  the build configuration, workload, and measurements for each run.
+- [ ] Define an IR API for creating, inspecting, and modifying instructions,
+  basic blocks, and related metadata. Migrate parser, analysis, optimization,
+  and codegen callers so they can work independently of the storage layout.
+- [ ] Make IR implementations selectable at build time through preprocessor
+  defines or an equivalent build option. Run the same correctness checks and
+  profiling workloads across configurations and collect comparable data.
+- [ ] Compare AST or object-based IR with fixed-length bytecode instructions.
+- [ ] Compare lowering strategies through the target-lowering interface.
+- [ ] Compare memory allocators and document which allocations each
+  configuration controls. Record the compiler support needed for each
+  experiment as new research questions arise.
+
+### Target-independent input and canonical IR
+
+- [ ] Define a lower-level, target-independent grammar for instructions,
+  basic blocks, and the metadata needed to produce build artifacts, including
+  debug information.
+- [ ] Define the handoff from a separate language frontend. The frontend
+  produces target-independent IR for EXP to lower and emit as build artifacts.
+- [ ] Emit IR in a canonical textual format. Use the reader and writer to
+  format incoming IR, and test that reading canonical output preserves the IR
+  and formatting it again produces identical text.
+
+### Target lowering backends
+
+- [ ] Define an interface for lowering target-independent IR to target-specific
+  IR. A `Codegen` struct with function pointers and backend-owned state is one
+  option. The exact dispatch mechanism is open.
+- [ ] Adapt x86 lowering to the interface first. Use the same driver and pass
+  infrastructure when adding another backend or lowering strategy.
+
+### Error reporting and cleanup
+
+- [ ] Introduce an internal error mechanism for failures the driver can handle.
+  Propagate failures from stages and support APIs so the driver can release
+  resources and remove temporary artifacts before returning.
+- [ ] Collect multiple user-facing diagnostics and internal errors during a
+  compilation. Decide where the collection lives and whether it is a vector,
+  list, or another structure. Preserve collected diagnostics when a stage
+  has to stop.
+- [ ] Preserve the original failure and report cleanup failures alongside it.
+  Distinguish subprocess exit codes, signals, and launch failures.
+
+### Existing review follow-ups
+
+- [ ] Fix x86 lowering for wide `i64` immediates and verify machine operands
+  before emission.
+- [ ] Define and diagnose function fallthrough in the current input language.
+- [ ] Return a failing exit status when the CLI receives no input.
+- [ ] Add regressions for artifact preservation and source alias rejection.
+- [ ] Add the reporting-only coverage target described below.
 
 ## Code findings
 
 ### P1 — Lexer reads beyond the source buffer
 
-- [x] fixed, lexer has been modified internally so it does not read past the 
-end of any view it is working with.
+- [x] Fixed the lexer lookahead bounds. Follow-up sanitizer runs did not
+  reproduce the original read.
 
 AddressSanitizer reported a heap-buffer-overflow in both the parser test and the
 end-to-end compiler test on the existing
@@ -29,19 +86,14 @@ Sources [lexer.c, lookahead helpers and whitespace scanner][source-1] ·
 
 ### P1 — A normal compile deletes pre-existing sibling artifacts
 
-Compiling a scratch copy of `example.exp` with pre-existing `example.s` and
-`example.o` overwrote both files and then removed them after linking. The
-compiler derives intermediate names from the source and cleans up by pathname,
-regardless of whether the file existed before the invocation.
+- [x] The compiler and fixture runner use private temporary directories.
 
-Use invocation-private paths for temporary artifacts and clean them up on
-success and failure. Keep explicitly requested output paths under the driver’s
-control. Add an end-to-end test that checks the contents of pre-existing sibling
-files after compilation.
+The original compiler overwrote pre-existing sibling `example.s` and
+`example.o` files and removed them after linking. Add a regression test
+that checks the contents of both files after compilation.
 
-Sources [context.c, path derivation](../exp/source/env/context.c#L58) ·
-[emit.c, assembly output](../exp/source/codegen/x86/emit.c#L64) ·
-[compile.c, cleanup](../exp/source/core/compile.c#L110)
+Sources [compile.c, path derivation](../exp/source/core/compile.c#L223) ·
+[compile.c, cleanup](../exp/source/core/compile.c#L382)
 
 ### P1 — Wide i64 addition fails at assembly time
 
@@ -73,9 +125,8 @@ Sources [parser.c, block parsing](../exp/source/scanning/parser.c#L384) ·
 
 The subprocess API maps abnormal termination to `EXIT_FAILURE`. The resource
 harness compares that same integer with the program’s expected exit status, so a
-crash can satisfy a fixture expecting status 1. The helper also proceeds after a
-compiler exit with a nonzero status other than `EXIT_FAILURE`. Both behaviors
-follow from source inspection.
+crash can satisfy a fixture expecting status 1. The fixture runner now
+requires a successful compiler exit before running the generated program.
 
 Preserve normal exit and abnormal termination as distinct outcomes. Require
 normal status zero from the compiler and normal termination from the generated
@@ -84,38 +135,37 @@ executable before comparing its status.
 Sources [process.c, status handling](../exp/source/support/process.c#L50) ·
 [test_exp.c, resource execution](../test/libexp_test/test_exp.c#L96)
 
-### P2 — Debug configuration omits sanitizers
+### P2 — Build instrumentation selection
 
-- [x] removed cmake generator expressions from configuration.
-    Sanitize and Profile are now required to be specified if that build 
-    configuration is desired.
+- [x] Select `Sanitize` and `Profile` as explicit build configurations.
 
-The generated Ninja flags for a fresh Debug build contain no sanitizer flags.
-The explicit Sanitize configuration includes them. CMake evaluates the `if()`
-condition during configuration, where the `$<CONFIG:Debug>` expression is
-unevaluated. The profiling condition has the same structure.
-
-Apply configuration-specific options to targets using generator expressions and
-check the generated compile and link flags for the supported configurations.
+The original CMake branches mixed configure-time conditions with generator
+expressions. The fix selects instrumentation with `CMAKE_BUILD_TYPE`.
 
 Source [CMakeLists.txt, build flags](../CMakeLists.txt#L48)
 
 ### CLI follow-ups
 
-With no input, `exp` prints an error and returns status zero. The help text
-advertises `-o`, but the option string excludes it. Correct the status and
-resolve the output-option contract alongside artifact handling.
+- [x] `-o` overrides the primary artifact path. The driver rejects an output
+  that aliases the source.
+- [ ] With no input, `exp` prints an error and returns status zero.
 
-Source [cli_options.c, help and option parsing][source-4]
+Sources [cli_options.c, help and option parsing][source-4] ·
+[compile.c, source alias check](../exp/source/core/compile.c#L174)
+
+### Memory ownership
+
+- [x] Fixed the reported leaks in local and type destruction, the parser and
+  byte-copy tests, and malformed tuple parsing. The expected-type diagnostic
+  now lets malformed tuple types reach driver cleanup.
 
 ## Architecture recommendations
 
-**Keep direct bytecode generation and validate the analysis boundary.** The
-current language fits the direct parser-to-bytecode design, and the separate
-machine instruction representation gives the backend a clear boundary. Verify
-typed bytecode before lowering, starting with function termination, resolved
-operand types, and supported return forms. Pass the current function explicitly
-through inference. Nested inference currently replaces the single
+**Validate the analysis boundary.** Use direct bytecode generation as the
+research baseline. Verify target-independent IR before lowering, starting
+with function termination, resolved operand types, and supported return forms.
+Pass the current function explicitly through inference. Nested inference
+currently replaces the single
 `Context.current_function` pointer, and leaving the nested function clears it.
 Explicit function state would support deliberate dependency traversal and cycle
 diagnostics.
@@ -138,9 +188,9 @@ Sources
 
 **Put artifact ownership in the driver.** Keep translation-unit state in
 `Context` and have the driver supply output destinations and manage subprocess
-status and cleanup. Artifact emission currently appears in both `Context` and
-dedicated backend entry points. Consolidating that responsibility also gives the
-resource harness a straightforward way to compile into isolated directories.
+status and cleanup. The driver and fixture runner now isolate temporary
+artifacts. Artifact emission still appears in both `Context` and dedicated
+backend entry points.
 
 Sources [context.c, artifact emission](../exp/source/env/context.c#L135) ·
 [codegen.c, x86 backend entry point][source-7] ·
@@ -159,7 +209,7 @@ already have clear ownership boundaries.
 
 Sources [io.c, file operations](../exp/source/support/io.c#L32) ·
 [process.c, child status handling](../exp/source/support/process.c#L45) ·
-[compile.c, artifact cleanup](../exp/source/core/compile.c#L110)
+[compile.c, artifact cleanup](../exp/source/core/compile.c#L382)
 
 ## Proposal for a reporting-only coverage target
 
@@ -191,11 +241,18 @@ coverage can guide follow-up tests.
 
 ## Verification
 
+The leak-fix follow-up passed all 17 CTest entries in an unsandboxed
+`Sanitize` build with ASan, UBSan, and LeakSanitizer enabled. The malformed
+tuple type check reported the expected-type diagnostic, exited with status 1,
+and removed its temporary directory without a leak report.
+
+At the original review revision:
+
 - **Fresh GCC 16.2.1 and Ninja Debug build**. 15 of 15 CTest entries passed.
   Generated compile flags omitted sanitizers.
 - **Fresh GCC 16.2.1 and Ninja Release build**. 15 of 15 CTest entries passed.
-- **Explicit Sanitize build**. Build succeeded. LeakSanitizer could not run in
-  the review environment, so leak checks remain unverified.
+- **Explicit Sanitize build**. Build succeeded. LeakSanitizer could not run
+  inside the sandbox used for that run.
 - **Sanitize CTest with `ASAN_OPTIONS=detect_leaks=0`**. 13 of 15 entries
   passed. `parse_tests` and `resource_tests` both reported the lexer
   out-of-bounds read.
