@@ -32,6 +32,9 @@ void locals_create(Locals *restrict locals) {
 
 void locals_destroy(Locals *restrict locals) {
     exp_assert(locals != NULL);
+    for (u64 i = 0; i < locals->count; ++i) {
+        deallocate(locals->buffer[i]);
+    }
     locals->count    = 0;
     locals->capacity = 0;
     deallocate(locals->buffer);

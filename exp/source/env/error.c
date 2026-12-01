@@ -53,6 +53,8 @@ StringView error_code_to_view(ErrorCode code) {
         return SV("Expected a Statement. Found: ");
     case ERROR_PARSER_EXPECTED_IDENTIFIER:
         return SV("Expected an Identifier. Found: ");
+    case ERROR_PARSER_EXPECTED_TYPE:
+        return SV("Expected a Type. Found: ");
     case ERROR_PARSER_UNEXPECTED_TOKEN: return SV("Unexpected Token: ");
 
     case ERROR_ANALYSIS_UNDEFINED_SYMBOL: return SV("Symbol Undefined: ");

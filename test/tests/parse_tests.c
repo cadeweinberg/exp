@@ -25,9 +25,6 @@
 
 i32 test_parse(StringView path, StringView contents) {
     i32 result = EXIT_SUCCESS;
-    CLIOptions     options;
-    cli_options_init(&options);
-    string_assign(&options.source, path);
     Context        context;
     context_create(&context);
     context_set_source_path(&context, path);

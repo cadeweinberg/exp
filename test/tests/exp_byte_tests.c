@@ -64,18 +64,22 @@ static struct bytes_data generate_data() {
 }
 
 i32 exp_byte_tests([[maybe_unused]] i32 argc, [[maybe_unused]] char **argv) {
+    i32 result = EXIT_SUCCESS;
     struct bytes_data data = generate_data();
 
-
-    if (test_exp_byte_copy(data.src, data.length) == EXIT_FAILURE) {
-        return EXIT_FAILURE;
+    if ((result |= test_exp_byte_copy(data.src, data.length)) == EXIT_FAILURE) {
+        free(data.src);
+        return result;
     }
 
-    if (test_exp_byte_copy_word(data.src, data.length) == EXIT_FAILURE) {
-        return EXIT_FAILURE;
+    if ((result |= test_exp_byte_copy_word(data.src, data.length))
+            == EXIT_FAILURE) {
+        free(data.src);
+        return result;
     }
 
-    return EXIT_SUCCESS;
+    free(data.src);
+    return result;
 }
 
 

@@ -34,9 +34,11 @@ static void type_list_destroy(TypeList *restrict type_list) {
     assert(type_list != NULL);
 
     for (u32 index = 0; index < type_list->size; ++index) {
+        type_destroy(type_list->buffer[index]);
         deallocate(type_list->buffer[index]);
     }
 
+    deallocate(type_list->buffer);
     type_list_create(type_list);
 }
 

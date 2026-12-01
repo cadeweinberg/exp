@@ -158,7 +158,10 @@ static bool parse_tuple_type(Type const **restrict result,
     bool found_comma = false;
     do {
         Type const *element = NULL;
-        if (!parse_type(&element, parser)) { return false; }
+        if (!parse_type(&element, parser)) { 
+            tuple_type_destroy(&tuple_type);
+            return false; 
+        }
         assert(element != NULL);
 
         tuple_type_append(&tuple_type, element);
@@ -166,7 +169,9 @@ static bool parse_tuple_type(Type const **restrict result,
         switch (expect(parser, TOK_COMMA)) {
         case EXPECT_RESULT_SUCCESS:         found_comma = true; break;
         case EXPECT_RESULT_TOKEN_NOT_FOUND: found_comma = false; break;
-        case EXPECT_RESULT_FAILURE:         return false;
+        case EXPECT_RESULT_FAILURE:         
+                tuple_type_destroy(&tuple_type);
+                return false;
         default:                            EXP_UNREACHABLE();
         }
     } while (found_comma);
@@ -174,8 +179,11 @@ static bool parse_tuple_type(Type const **restrict result,
     switch (expect(parser, TOK_END_PAREN)) {
     case EXPECT_RESULT_SUCCESS: break;
     case EXPECT_RESULT_TOKEN_NOT_FOUND:
+        tuple_type_destroy(&tuple_type);
         return error(parser, ERROR_PARSER_EXPECTED_END_PAREN);
-    case EXPECT_RESULT_FAILURE: return false;
+    case EXPECT_RESULT_FAILURE: 
+        tuple_type_destroy(&tuple_type);
+        return false;
     default:                    EXP_UNREACHABLE();
     }
 
@@ -457,7 +465,7 @@ static bool definition(Operand *restrict result,
 
 static bool parse_tuple(Tuple *restrict tuple,
                         Parser *restrict parser) {
-
+    // @note: tuple is cleaned up in the called on failure path.
     switch (expect(parser, TOK_NIL)) {
     case EXPECT_RESULT_SUCCESS:         return true;
     case EXPECT_RESULT_TOKEN_NOT_FOUND: break;
@@ -481,7 +489,6 @@ static bool parse_tuple(Tuple *restrict tuple,
             case EXPECT_RESULT_SUCCESS:         found_comma = true; break;
             case EXPECT_RESULT_TOKEN_NOT_FOUND: found_comma = false; break;
             case EXPECT_RESULT_FAILURE:         {
-                tuple_destroy(tuple);
                 return false;
             }
             default: EXP_UNREACHABLE();
@@ -492,13 +499,17 @@ static bool parse_tuple(Tuple *restrict tuple,
         case EXPECT_RESULT_SUCCESS: break;
         case EXPECT_RESULT_TOKEN_NOT_FOUND:
             return error(parser, ERROR_PARSER_EXPECTED_END_PAREN);
-        case EXPECT_RESULT_FAILURE: return false;
-        default:                    EXP_UNREACHABLE();
+        case EXPECT_RESULT_FAILURE: 
+            return false;
+        default:             
+            EXP_UNREACHABLE();
         }
         break;
     }
-    case EXPECT_RESULT_FAILURE: return false;
-    default:                    EXP_UNREACHABLE();
+    case EXPECT_RESULT_FAILURE: 
+        return false;
+    default:
+        EXP_UNREACHABLE();
     }
 
     return true;
@@ -510,7 +521,10 @@ static bool parens(Operand *restrict result,
     Tuple tuple;
     tuple_create(&tuple);
 
-    if (!parse_tuple(&tuple, parser)) { return false; };
+    if (!parse_tuple(&tuple, parser)) { 
+        tuple_destroy(&tuple);
+        return false; 
+    };
 
     if (tuple.size == 0) {
         *result = context_constants_append(parser->context,
@@ -589,7 +603,10 @@ static bool call(Operand *restrict result,
     Tuple argument_list;
     tuple_create(&argument_list);
 
-    if (!parse_tuple(&argument_list, parser)) { return false; }
+    if (!parse_tuple(&argument_list, parser)) { 
+        tuple_destroy(&argument_list);
+        return false; 
+    }
 
     Operand actual_arguments =
         context_constants_append(parser->context,
