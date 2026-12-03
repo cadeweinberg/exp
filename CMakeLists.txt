@@ -38,10 +38,6 @@ project(EXP
 set(EXP_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/exp/include")
 set(EXP_SOURCE_DIR "${PROJECT_SOURCE_DIR}/exp/source")
 
-set(EXP_LIBEXP_SUPPORT_DIR "${PROJECT_SOURCE_DIR}/libexp_support")
-set(EXP_LIBEXP_SUPPORT_SOURCE_DIR "${EXP_LIBEXP_SUPPORT_DIR}/source")
-set(EXP_LIBEXP_SUPPORT_INCLUDE_DIR "${EXP_LIBEXP_SUPPORT_DIR}/include")
-
 set(EXP_TEST_DIR "${PROJECT_SOURCE_DIR}/test")
 set(EXP_TEST_RESOURCES_DIR "${EXP_TEST_DIR}/resources")
 set(EXP_BINARY_DIR "${PROJECT_BINARY_DIR}")
@@ -105,14 +101,7 @@ message(STATUS "C standard ${CMAKE_C_STANDARD}")
 add_subdirectory(${EXP_LIBEXP_RUNTIME_DIR})
 add_subdirectory(${EXP_SOURCE_DIR})
 
-
-set(EXP_BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/exp)
-set(EXP_CMAKE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
-
 include(CTest)
-include(${EXP_CMAKE_DIR}/deps.cmake)
-include(${EXP_CMAKE_DIR}/discoverTests.cmake)
-
 add_subdirectory(${EXP_TEST_DIR})
 
 
