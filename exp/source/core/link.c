@@ -31,13 +31,16 @@ i32 link(Context *restrict context) {
     //  locations on install.
     // #TODO: figure out CPACK to create .deb files for installing/uninstalling
     //  exp from a host system. or creating SNAPs to do the same.
+    // #TODO: dynamic argument list builder. in support. add/remove arguments
+    //  at runtime, pass directly to process. This is a building block for 
+    //  dynamic arguments passed to the compiler.
     char const *args[] = {
         "ld",
         "-o",
         out_path.ptr,
-        ("-L" EXP_LIBEXP_RUNTIME_BINARY_DIR),
-        "-lexp_runtime_start",
-        "-lexp_runtime",
+        ("-L" EXP_RUNTIME_BINARY_DIR),
+        "-lexprts",
+        "-lexprt",
         obj_path.ptr,
         NULL,
     };

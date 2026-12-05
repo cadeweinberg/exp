@@ -1,4 +1,4 @@
-# Copyright (C) 2025 Cade Weinberg
+# Copyright (C) 2024 Cade Weinberg
 # 
 # This file is part of exp.
 # 
@@ -16,18 +16,26 @@
 # along with exp.  If not, see <https://www.gnu.org/licenses/>.
 cmake_minimum_required(VERSION 3.20)
 
-set(LIBEXP_TEST_SOURCES
-  ${EXP_TEST_DIR}/libexp_test/munit.c
-  ${EXP_TEST_DIR}/libexp_test/test_exp.c
-  ${EXP_TEST_DIR}/libexp_test/test_resources.c
+set(EXP_START_SOURCES
+  ${EXP_RUNTIME_DIR}/source/exp_start.s
 )
 
-add_library(exp_test ${LIBEXP_TEST_SOURCES})
-target_include_directories(exp_test PRIVATE
-${EXP_INCLUDE_DIR}
-${EXP_TEST_DIR}/libexp_test
+add_library(exprts
+  ${EXP_START_SOURCES}
 )
-target_compile_options(exp_test PRIVATE ${EXP_COMPILE_OPTIONS})
-target_link_options(exp_test PRIVATE ${EXP_LINK_OPTIONS})
-target_link_libraries(exp_test PRIVATE exp_common)
+
+set(EXP_RUNTIME_SOURCES
+  ${EXP_RUNTIME_DIR}/source/exp_syscalls.s
+  ${EXP_RUNTIME_DIR}/source/exp_byte.s
+)
+
+add_library(exprt
+  ${EXP_RUNTIME_SOURCES}
+)
+target_include_directories(exprt PUBLIC 
+  ${EXP_RUNTIME_DIR}/include
+  ${EXP_SUPPORT_DIR}/include
+)
+
+
 

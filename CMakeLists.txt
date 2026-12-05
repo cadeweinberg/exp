@@ -42,8 +42,8 @@ set(EXP_TEST_DIR "${PROJECT_SOURCE_DIR}/test")
 set(EXP_TEST_RESOURCES_DIR "${EXP_TEST_DIR}/resources")
 set(EXP_BINARY_DIR "${PROJECT_BINARY_DIR}")
 
-set(EXP_LIBEXP_RUNTIME_DIR "${PROJECT_SOURCE_DIR}/libexp_runtime")
-set(EXP_LIBEXP_RUNTIME_BINARY_DIR "${EXP_BINARY_DIR}/libexp_runtime")
+set(EXP_RUNTIME_DIR "${PROJECT_SOURCE_DIR}/exprt")
+set(EXP_RUNTIME_BINARY_DIR "${EXP_BINARY_DIR}/exprt")
 
 set(EXP_WARNINGS -Wall -Wdeprecated -Wextra -Wpedantic -Wconversion -Werror)
 set(EXP_SANITIZERS -fsanitize=address,undefined,leak)
@@ -98,7 +98,7 @@ endif()
 message(STATUS "C compiler ${CMAKE_C_COMPILER}")
 message(STATUS "C standard ${CMAKE_C_STANDARD}")
 
-add_subdirectory(${EXP_LIBEXP_RUNTIME_DIR})
+add_subdirectory(${EXP_RUNTIME_DIR})
 add_subdirectory(${EXP_SOURCE_DIR})
 
 include(CTest)

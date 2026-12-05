@@ -37,17 +37,17 @@ type_interner_tests.c
 
 create_test_sourcelist(Tests exp_tests.c ${TestsToRun})
 
-add_executable (exp_tests ${Tests})
-target_include_directories(exp_tests PUBLIC 
+add_executable (tests ${Tests})
+target_include_directories(tests PUBLIC 
   ${EXP_INCLUDE_DIR}
-  ${EXP_TEST_DIR}/libexp_test
-  ${EXP_LIBEXP_RUNTIME_DIR}/include
+  ${EXP_TEST_DIR}/expt
+  ${EXP_RUNTIME_DIR}/include
 )
-target_compile_options(exp_tests PUBLIC ${EXP_COMPILE_OPTIONS})
-target_link_options(exp_tests PUBLIC ${EXP_LINK_OPTIONS})
-target_link_libraries(exp_tests PUBLIC exp_common exp_test exp_runtime m)
+target_compile_options(tests PUBLIC ${EXP_COMPILE_OPTIONS})
+target_link_options(tests PUBLIC ${EXP_LINK_OPTIONS})
+target_link_libraries(tests PUBLIC exp_common expt exprt m)
 
 foreach (test ${TestsToRun})
   get_filename_component (TestName ${test} NAME_WE)
-  add_test (NAME ${TestName} COMMAND exp_tests ${TestName})
+  add_test (NAME ${TestName} COMMAND tests ${TestName})
 endforeach()
