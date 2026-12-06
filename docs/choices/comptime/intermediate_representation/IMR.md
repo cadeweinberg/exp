@@ -65,7 +65,14 @@ typedef struct Bytecode {
 ...
 
 ```
-Some benefits of this layout of an instruction is that sizeof(Instruction) == 8, which on 64 bit systems is equivalent to the word size of the CPU. meaning an instruction can fit inside of a register. And on my CPU, (AMD Ryzen 7 5800) the cache size is 64, meaning 8 instructions can fit inside of a single cache lane. This has a favorable impact on performance. If we use a register based interpreter, we can store values of whatever size we want in the registers, I was thinking something like 
+Some benefits of this layout of an instruction is that sizeof(Instruction) == 8, which on 64 bit systems is equivalent to the word size of the CPU. meaning an instruction can fit inside of a register. And on my CPU, (AMD Ryzen 7 5800) the cache size is 64, meaning 8 instructions can fit inside of a single cache lane. This has a favorable impact on performance.
+
+when considering the modification an rearrangement of instructions in a given basic block, we are currently considering physically 
+replacing the instructions with other instructions. adding, removing, overwriting, we are talking about a destructive process to
+modify the basic block. I was recently made aware of cranelift 
+
+
+ If we use a register based interpreter, we can store values of whatever size we want in the registers, I was thinking something like 
 ```
 typedef struct Register {
 	unsigned kind : 16;

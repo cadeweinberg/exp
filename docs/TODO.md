@@ -104,18 +104,10 @@
      serialization work.
 
 ### Intrinsics
-<<<<<<< HEAD
-
 - [] compiler intrinsics are specific functionality that is built into the compiler
      and not provided by the standard library to user code. they are meant to be
      the necessary bits of plumbing to build a standard library on top of.
      I am not satisfied with their implementation as a free-function which always
-=======
-- [] compiler intrinsics are specific functionality that is built into the compiler 
-     and not provided by the standard library to user code. they are meant to be 
-     the necessary bits of plumbing to build a standard library on top of. 
-     I am not satisfied with their implementation as a free-function which always 
->>>>>>> parent of 150b076 (clean slate restructure)
      takes a Context pointer. Though I am not sure where to take them either.
 - [] align_of and size_of are target dependent functionality. we need to decide on
      a target specific API boundary that we can interface with, so the functions are
