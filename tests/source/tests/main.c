@@ -19,13 +19,16 @@
 
 #include "expt/munit.h"
 #include "tests/bitset.h"
+#include "tests/fixtures.h"
 
 static MunitSuite suites[] = {
     {.prefix = "/bitset", .tests = bitset_tests, .iterations = 1},
+    {.prefix = "/fixture", .tests = fixture_tests, .iterations = 1},
     {0},
 };
 
 static const MunitSuite root = {
+    .prefix = "exp",
     .suites = suites,
     .iterations = 1,
 };

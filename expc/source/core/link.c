@@ -19,7 +19,6 @@
 #include <stdlib.h>
 
 #include "core/link.h"
-#include "support/config.h"
 #include "support/message.h"
 #include "support/process.h"
 
@@ -38,12 +37,11 @@ i32 link(Context *restrict context) {
         "ld",
         "-o",
         out_path.ptr,
-        ("-L" EXP_RUNTIME_BINARY_DIR),
-        "-lexprts",
-        "-lexprt",
         obj_path.ptr,
+        EXP_RUNTIME_EXPS_PATH,
+        EXP_RUNTIME_EXPRT_PATH,
         NULL,
     };
 
-    return process("ld", 7, args);
+    return process("ld", 6, args);
 }

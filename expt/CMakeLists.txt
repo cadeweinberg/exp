@@ -19,20 +19,19 @@ cmake_minimum_required(VERSION 3.20)
 set(LIBNAME expt)
 
 set(EXPT_SOURCES
+  ${EXPT_SOURCE_DIR}/expt/expt.c
   ${EXPT_SOURCE_DIR}/expt/munit.c
-  ${EXPT_SOURCE_DIR}/expt/test_exp.c
-  ${EXPT_SOURCE_DIR}/expt/test_resources.c
 )
 
 add_library(${LIBNAME})
 target_sources(${LIBNAME} PRIVATE
   ${EXPT_SOURCES}
 )
-target_include_directories(${LIBNAME} PRIVATE
+target_include_directories(${LIBNAME} PUBLIC
 ${EXP_INCLUDE_DIR}
 ${EXPT_INCLUDE_DIR}
 )
 target_compile_options(${LIBNAME} PRIVATE ${EXP_COMPILE_OPTIONS})
 target_link_options(${LIBNAME} PRIVATE ${EXP_LINK_OPTIONS})
-target_link_libraries(${LIBNAME} PRIVATE exp_common)
+target_link_libraries(${LIBNAME} PRIVATE expc)
 

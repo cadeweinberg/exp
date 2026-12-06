@@ -19,35 +19,43 @@
 
 #include "support/scalar.h"
 
-typedef enum _ProcessStatus {
-    EXP_PROCESS_STATUS_EXITED,
-    EXP_PROCESS_STATUS_KILLED,
-    EXP_PROCESS_STATUS_DUMPED,
-    EXP_PROCESS_STATUS_STOPPED,
-    EXP_PROCESS_STATUS_TRAPPED,
-    EXP_PROCESS_STATUS_CONTINUED,
-    EXP_PROCESS_STATUS_UNKNOWN,
-} ProcessStatus;
+typedef enum _ProcessCode {
+    EXP_PROCESS_CODE_EXITED,
+    EXP_PROCESS_CODE_KILLED,
+    EXP_PROCESS_CODE_DUMPED,
+    EXP_PROCESS_CODE_STOPPED,
+    EXP_PROCESS_CODE_TRAPPED,
+    EXP_PROCESS_CODE_CONTINUED,
+    EXP_PROCESS_CODE_UNKNOWN,
+} ProcessCode;
 
 typedef struct _ProcessResult {
-    ProcessStatus process_status;
-    i32           process_code;
+    ProcessCode code;
+    i32         status;
 } ProcessResult;
 
 typedef struct _SpawnFailure {
     char const *msg;
-    int         errno;
+    int         value;
 } SpawnFailure;
 
 typedef struct _SpawnResult {
     bool success;
     union {
-        ProcessResult process_result;
-        SpawnFailure  spawn_failure;
+        ProcessResult process;
+        SpawnFailure  failure;
     };
 } SpawnResult;
 
-ProcessResult spawn_blocking(char const *cmd, i32 argc, char const *argv[]);
+/**
+ * @brief spawn a new process using the given command, and passing in the given args.
+ *
+ * @note blocks until the process returns.
+ *
+ * @pre argv must have NULL at the end.
+ * 
+ */
+SpawnResult spawn_process_blocking(char const *cmd, char const *argv[]);
 
 /**
  * @brief fork/execvp the given file, passing args

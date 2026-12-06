@@ -17,8 +17,6 @@
  * along with exp.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "expt/expt.h"
-
 #ifndef EXP_TESTS_FIXTURES_H
 #define EXP_TESTS_FIXTURES_H
 

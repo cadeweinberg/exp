@@ -19,6 +19,7 @@ cmake_minimum_required(VERSION 3.20)
 set(EXENAME tests)
 set(EXP_TESTS_SOURCES 
   ${EXP_TESTS_SOURCE_DIR}/tests/bitset.c
+  ${EXP_TESTS_SOURCE_DIR}/tests/fixtures.c
   ${EXP_TESTS_SOURCE_DIR}/tests/main.c
 )
 

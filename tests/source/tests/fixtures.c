@@ -17,13 +17,76 @@
  * along with exp.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef EXP_TESTS_FIXTURES_H
-#define EXP_TESTS_FIXTURES_H
+#include "tests/fixtures.h"
 
-#include "expt/expt.h"
+#define FIXTURE_NAME_RETURN_IMMEDIATE_0 "/return/immediate/0"
+#define FIXTURE_PATH_RETURN_IMMEDIATE_0 "/fixtures/return/immediate/0.exp"
 
-extern Fixture fixture_registry[];
-extern MunitTest fixture_tests[];
+static FixtureProcess fixture_process_return_immediate_0 = {
+    .exit_kind   = FIXTURE_EXIT_KIND_EXIT,
+    .exit_code   = 0,
+    .stdout_text = {.length = 0, .ptr = ""},
+    .stderr_text = {.length = 0, .ptr = ""},
+};
 
-#endif // !EXP_TESTS_FIXTURES_H
+// The MunitTest expects a MunitParameterEnum, which is 
+// struct { char *name; char **values; }
+// so we store the name as an entry in an array of char *
+// and we store that array as the value of the parameter with name
+// "fixture_name" so we can ask munit for the "fixture_name" parameter
+// and get the fixtures name, such that is can be searched in the registry.
+static char *fixture_parameter_fixture_name_return_immediate_0[] = {
+    FIXTURE_NAME_RETURN_IMMEDIATE_0,
+    NULL,
+};
+
+static MunitParameterEnum fixture_parameters_return_immediate_0[] = {
+    {
+        .name  = FIXTURE_PARAMETER_FIXTURE_NAME,
+        .values = fixture_parameter_fixture_name_return_immediate_0,
+    },
+    {0},
+};
+
+Fixture fixture_registry[] = {
+    {
+        .name = FIXTURE_NAME_RETURN_IMMEDIATE_0,
+        .source = FIXTURE_PATH_RETURN_IMMEDIATE_0,
+        .compiler = {
+            .exit_kind = FIXTURE_EXIT_KIND_EXIT,
+            .exit_code = 0,
+            .stdout_text = {.length = 0, .ptr = ""},
+            .stderr_text = {.length = 0, .ptr = ""},
+        },
+        .program = &fixture_process_return_immediate_0,
+        .artifact = {
+           .plan = {
+                .ir         = EXP_ARTIFACT_MODE_UNUSED,
+                .assembly   = EXP_ARTIFACT_MODE_TEMPORARY,
+                .object     = EXP_ARTIFACT_MODE_TEMPORARY,
+                .library    = EXP_ARTIFACT_MODE_TEMPORARY,
+                .executable = EXP_ARTIFACT_MODE_PRIMARY,
+            },
+        },
+    },
+    {0},
+};
+
+MunitTest fixture_tests[] = {
+    {
+        .name       = FIXTURE_NAME_RETURN_IMMEDIATE_0,
+        .test       = expt_fixture_test,
+        .setup      = expt_fixture_ctor,
+        .tear_down  = expt_fixture_dtor,
+        .options    = MUNIT_TEST_OPTION_NONE,
+        .parameters = fixture_parameters_return_immediate_0,
+    },
+    {0},
+};
+
+
+
+
+
+
 

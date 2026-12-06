@@ -20,7 +20,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "support/config.h"
 #include "support/dir.h"
 #include "support/io.h"
 #include "support/numeric_conversions.h"
@@ -30,7 +29,7 @@
 #include "support/string.h"
 #include "expt/test_exp.h"
 
-static char const *exp_path = EXP_BINARY_DIR "/exp/source/exp";
+static char const *exp_path = EXP_EXECUTABLE_PATH;
 
 i32 test_exp(StringView source_path, char const *contents, i32 expected_code) {
     i32 result = EXIT_SUCCESS;

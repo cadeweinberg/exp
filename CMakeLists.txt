@@ -32,33 +32,34 @@ set(CMAKE_C_EXTENSIONS ON)
 project(EXP 
   LANGUAGES C ASM 
   VERSION 0.2.0 
-  DESCRIPTION "A hobby programming language."
+  DESCRIPTION "A research programming language."
 )
 
-set(EXP_BASE_DIR ${PROJECT_SOURCE_DIR})
-set(EXP_DIR ${EXP_BASE_DIR}/exp)
+set(EXP_BASE_DIR    ${PROJECT_SOURCE_DIR})
+set(EXP_DIR         ${EXP_BASE_DIR}/exp)
 set(EXP_INCLUDE_DIR ${EXP_DIR}/include)
-set(EXP_SOURCE_DIR ${EXP_DIR}/source)
+set(EXP_SOURCE_DIR  ${EXP_DIR}/source)
 
-set(EXPRT_DIR ${EXP_BASE_DIR}/exprt)
+set(EXPC_DIR         ${EXP_BASE_DIR}/expc)
+set(EXPC_INCLUDE_DIR ${EXPC_DIR}/include)
+set(EXPC_SOURCE_DIR  ${EXPC_DIR}/source)
+
+set(EXPRT_DIR         ${EXP_BASE_DIR}/exprt)
 set(EXPRT_INCLUDE_DIR ${EXPRT_DIR}/include)
-set(EXPRT_SOURCE_DIR ${EXPRT_DIR}/source)
+set(EXPRT_SOURCE_DIR  ${EXPRT_DIR}/source)
 
-set(EXPS_DIR ${EXP_BASE_DIR}/exps)
+set(EXPS_DIR         ${EXP_BASE_DIR}/exps)
 set(EXPS_INCLUDE_DIR ${EXPS_DIR}/include)
-set(EXPS_SOURCE_DIR ${EXPS_DIR}/source)
+set(EXPS_SOURCE_DIR  ${EXPS_DIR}/source)
 
-set(EXPT_DIR ${EXP_BASE_DIR}/expt)
+set(EXPT_DIR         ${EXP_BASE_DIR}/expt)
 set(EXPT_INCLUDE_DIR ${EXPT_DIR}/include)
-set(EXPT_SOURCE_DIR ${EXPT_DIR}/source)
+set(EXPT_SOURCE_DIR  ${EXPT_DIR}/source)
 
-set(EXP_TESTS_DIR ${EXP_BASE_DIR}/tests)
-set(EXP_TESTS_INCLUDE_DIR ${EXP_TESTS_DIR}/include)
-set(EXP_TESTS_SOURCE_DIR ${EXP_TESTS_DIR}/source)
+set(EXP_TESTS_DIR          ${EXP_BASE_DIR}/tests)
+set(EXP_TESTS_INCLUDE_DIR  ${EXP_TESTS_DIR}/include)
+set(EXP_TESTS_SOURCE_DIR   ${EXP_TESTS_DIR}/source)
 set(EXP_TESTS_FIXTURES_DIR ${EXP_TESTS_DIR}/fixtures)
-
-set(EXP_TEST_RESOURCES_DIR "${EXP_TEST_DIR}/resources")
-set(EXP_BINARY_DIR "${PROJECT_BINARY_DIR}")
 
 set(EXP_WARNINGS -Wall -Wdeprecated -Wextra -Wpedantic -Wconversion -Werror)
 set(EXP_SANITIZERS -fsanitize=address,undefined,leak)
@@ -110,14 +111,27 @@ else() # Release, Debug, RelWithDebInfo, MinSizeRel
   set(EXP_LINK_OPTIONS)
 endif()
 
-message(STATUS "C compiler ${CMAKE_C_COMPILER}")
-message(STATUS "C standard ${CMAKE_C_STANDARD}")
-
+add_subdirectory(${EXPC_DIR})
 add_subdirectory(${EXPT_DIR})
 add_subdirectory(${EXPRT_DIR})
-add_subdirectory(${EXP_SOURCE_DIR})
+add_subdirectory(${EXPS_DIR})
+add_subdirectory(${EXP_DIR})
+
+# Resolve executable and runtime artifact paths from their CMake targets.
+target_compile_definitions(expc PRIVATE
+  EXP_RUNTIME_EXPRT_PATH="$<TARGET_FILE:exprt>"
+  EXP_RUNTIME_EXPS_PATH="$<TARGET_FILE:exps>"
+)
+target_compile_definitions(expt PRIVATE
+  EXP_EXECUTABLE_PATH="$<TARGET_FILE:exp>"
+)
+
+# The compiler invokes ld with these runtime archives, and the fixture helper
+# runs the built compiler executable.
+add_dependencies(exp exprt exps)
 
 include(CTest)
 add_subdirectory(${EXP_TESTS_DIR})
+add_dependencies(tests exp)
 
 

@@ -21,9 +21,9 @@
 
 #include "env/artifact.h"
 
-#include "support/scalar.h"
 #include "support/string.h"
 #include "support/string_view.h"
+#include <stdint.h>
 
 
 // #TODO: Checking for produced diagnostics will require adding a field 
@@ -38,14 +38,10 @@ typedef enum _FixtureExitKind {
     FIXTURE_EXIT_KIND_SIGNAL, // signal exit (Ctrl+C, Ctrl+D, etc)
 } FixtureExitKind;
 
-typedef enum _FixtureExitCode {
-    FIXTURE_EXIT_CODE_SUCCESS,
-    FIXTURE_EXIT_CODE_FAILURE,
-} FixtureExitCode;
-
 typedef struct _FixtureProcess {
+    char const     *command;
     FixtureExitKind exit_kind;
-    FixtureExitCode exit_code;   // exit status or signal number
+    int             exit_code;   // exit status or signal number
     StringView      stdout_text; // NULL -> Skip, "" -> require empty output
     StringView      stderr_text;
 } FixtureProcess;
@@ -99,7 +95,7 @@ typedef struct _Fixture {
  * for every fixture test. This can be mitigated if deemed necessary by perhaps
  * splitting the implementation into 4 functions for each case.
  */
-void expt_fixture_test(const MunitParameter params[], void *data);
+MunitResult expt_fixture_test(const MunitParameter params[], void *data);
 
 /*
  * @brief munit testing allows for a setup callback to initialize user 

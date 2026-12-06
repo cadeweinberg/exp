@@ -29,10 +29,10 @@
 //} ArtifactTarget;
 
 // #TODO: are these best as #defines or do they need more consideration?
-#define EXP_ARTIFACT_EXTENTION_IR         SV(".eir")
-#define EXP_ARTIFACT_EXTENTION_ASSEMBLY   SV(".s")
-#define EXP_ARTIFACT_EXTENTION_OBJECT     SV(".o")
-#define EXP_ARTIFACT_EXTENTION_LIBRARY    SV(".a")
+#define EXP_ARTIFACT_EXTENSION_IR         SV(".eir")
+#define EXP_ARTIFACT_EXTENSION_ASSEMBLY   SV(".s")
+#define EXP_ARTIFACT_EXTENSION_OBJECT     SV(".o")
+#define EXP_ARTIFACT_EXTENSION_LIBRARY    SV(".a")
 #define EXP_ARTIFACT_EXTENSION_EXECUTABLE SV("")
 
 // When we consider taking multiple artifacts together and producing a single 

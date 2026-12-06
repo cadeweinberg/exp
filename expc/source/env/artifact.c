@@ -86,27 +86,27 @@ void artifact_derive_intermediate_paths(Artifact *artifact,
     string_destroy(&artifact->paths.library);
     string_destroy(&artifact->paths.executable);
     derive_intermediate_path(&artifact->paths.ir,
-                             EXP_ARTIFACT_EXTENTION_IR,
+                             EXP_ARTIFACT_EXTENSION_IR,
                              temp,
                              retain,
                              artifact->plan.ir);
     derive_intermediate_path(&artifact->paths.assembly,
-                             EXP_ARTIFACT_EXTENTION_ASSEMBLY,
+                             EXP_ARTIFACT_EXTENSION_ASSEMBLY,
                              temp,
                              retain,
                              artifact->plan.assembly);
     derive_intermediate_path(&artifact->paths.object,
-                             EXP_ARTIFACT_EXTENTION_OBJECT,
+                             EXP_ARTIFACT_EXTENSION_OBJECT,
                              temp,
                              retain,
                              artifact->plan.object);
     derive_intermediate_path(&artifact->paths.library,
-                             EXP_ARTIFACT_EXTENTION_LIBRARY,
+                             EXP_ARTIFACT_EXTENSION_LIBRARY,
                              temp,
                              retain,
                              artifact->plan.library);
     derive_intermediate_path(&artifact->paths.executable,
-                             EXP_ARTIFACT_EXTENTION_EXECTUABLE,
+                             EXP_ARTIFACT_EXTENSION_EXECUTABLE,
                              temp,
                              retain,
                              artifact->plan.executable);

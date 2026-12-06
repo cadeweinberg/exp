@@ -25,14 +25,24 @@
 #include "support/process.h"
 
 
-void expt_fixture_test(MunitParameter const params[], void *data) {
+MunitResult expt_fixture_test(MunitParameter const params[], void *data) {
     // So, we are given the test fixture as data
     Fixture *fixture = (Fixture *)data;
-    // we want to run the compiler on the given source file.
-    // we need to check that the compiler exits in the expected manner
-    // we need to see if we run the resulting build artifact (only applicapple
-    // if it's an executable obviously)
-    // if we run the build artifact we need to check that the result of the run?
+
+    // step 1. run the compiler using the given source file.
+    // step 2. assert the compiler exits in the expected manner
+    // if applicable:
+    // step 3. run the executable the compiler produced
+    // step 4. assert the executable exits in the expected manner.
+    //
+    // the temporary directory, and built artifacts are owned by the 
+    // test fixture. (I'm not sure how to say that). I mean, the 
+    // temporary directory and a copy of the source file fixture are 
+    // created by expt_fixture_ctor, and both the copied fixture, the 
+    // retained build artifacts, and the temporary directory are cleaned 
+    // up by expt_fixture_dtor. So we need to ensure that we do not 
+    // cause an assertion failure, causing the run of the fixture to 
+    // exit early, causing the cleanup to not happen.
     
     
 }
@@ -104,7 +114,7 @@ void *expt_fixture_ctor(MunitParameter const params[], void *data) {
 }
 
 static void cleanup_artifact(char const *path, ArtifactMode mode) {
-    if ((mode == EXP_ARTIFACT_MODE_RETAIN)
+    if ((mode == EXP_ARTIFACT_MODE_RETAINED)
      || (mode == EXP_ARTIFACT_MODE_PRIMARY)) {
         if (file_exists(path)) {
             file_remove(path);
@@ -138,7 +148,7 @@ void expt_fixture_dtor(void *data) {
     cleanup_artifact(string_to_cstring(&artifact->paths.library),
                      artifact->plan.library);
     cleanup_artifact(string_to_cstring(&artifact->paths.executable),
-                     atrifact->plan.executable);
+                     artifact->plan.executable);
 
     // finally remove the temporary directory.
     dir_remove(string_to_cstring(&fixture->temp));
