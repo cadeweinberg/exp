@@ -19,10 +19,6 @@
 
 #include "support/scalar.h"
 
-typedef enum _ProcessSignal {
-    EXP_PROCESS_SIGNAL_USER,
-} ProcessSignal;
-
 typedef enum _ProcessStatus {
     EXP_PROCESS_STATUS_EXITED,
     EXP_PROCESS_STATUS_KILLED,

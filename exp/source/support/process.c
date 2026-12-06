@@ -64,17 +64,76 @@ SpawnResult spawn_blocking(char const *cmd, i32 argc, char const *argv[]) {
     } else if (pid == 0) {
         // child
         if (close(fds[0]) < 0) {
-            result.spawn_failure.msg   = "close";
-            result.spawn_failure.errno = errno;
+            // #TODO: write errno to pipe with some mechanism for the 
+            //  parent to understand it's an error. potentially not the last.
+            //  This call can fail and it's more than likely that it is not
+            //  a critical failure of the program as a whole. We are still 
+            //  okay to attempt the execvp
         }
 
         execvp(cmd, (char *const *)argv);
 
-        result.success             = false;
-        result.spawn_failure.msg   = "execvp";
-        result.spawn_failure.errno = errno;
-        return result;
+        char buffer[sizeof(errno)];
+        memcpy(buffer, &errno, sizeof(errno));
+
+        ssize_t bytes_written = 0;
+        size_t bytes_to_write = sizeof(errno);
+        bool done_writing = false;
+        while (!done_writing) {
+            ssize_t wrote = write(fds[1],
+                                  buffer + bytes_written,
+                                  bytes_to_write);
+            if (wrote < 0) {
+                // #TODO: this is another spot where we have an error to report.
+                //  Which is difficult, because this is a child process, and the 
+                //  only mechanism to report is the write function which just
+                //  failed. In this case, We can panic. or we can...?
+                PANIC_ERRNO("write");
+            }
+
+            bytes_written  += wrote;
+            bytes_to_write -= wrote;
+
+            if (bytes_written == sizeof(errno)) {
+                done_writing = true;
+            }
+        }
+
+        exit(EXIT_FAILURE);
     } else {
+        if (close(fds[1])) < 0) {
+            // #NOTE: attempt to close the unused write end of the pipe.
+        }
+
+        i32 value = 0;
+        char buffer[sizeof(value)];
+        size_t bytes_to_read = sizeof(value);
+        ssize_t total_bytes_read = 0;
+        bool done_reading = 0;
+        while (!done_reading) {
+            ssize_t bytes_read = read(fds[0],
+                                      buffer + total_bytes_read,
+                                      bytes_to_read);
+            if (bytes_read < 0) {
+                PANIC_ERRNO("read");
+            }
+
+            bytes_to_read    -= bytes_read;
+            total_bytes_read += bytes_read;
+
+            if (total_bytes_read == sizeof(value)) {
+                done_reading = true;
+            }
+        }
+
+        memcpy(&value, buffer, sizeof(value));
+        if (value != EOF) {
+            result.success             = false;
+            result.spawn_failure.msg   = "child";
+            result.spawn_failure.errno = value;
+            return value;
+        }
+
         siginfo_t status = {};
         if (waitid(P_PID, (id_t)pid, &status, WEXITED | WSTOPPED) < 0) {
             PANIC_ERRNO("waitid");
@@ -84,15 +143,41 @@ SpawnResult spawn_blocking(char const *cmd, i32 argc, char const *argv[]) {
         switch(status.si_code) {
         case CLD_EXITED: {
             result.process_status = EXP_PROCESS_STATUS_EXITED;
-            result.process_code   = status.si_status;
             break;
         }
 
         case CLD_KILLED: {
+            result.process_status = EXP_PROCESS_STATUS_KILLED;
+            break;
+        }
 
+        case CLD_DUMPED: {
+            result.process_status = EXP_PROCESS_STATUS_DUMPED;
+            break;
+        }
+
+        case CLD_STOPPED: {
+            result.process_status = EXP_PROCESS_STATUS_STOPPED;
+            break;
+        }
+
+        case CLD_TRAPPED: {
+            result.process_status = EXP_PROCESS_STATUS_TRAPPED;
+            break;
+        }
+
+        case CLD_CONTINUED: {
+            result.process_status = EXP_PROCESS_STATUS_CONTINUED;
+            break;
+        }
+
+        default: {
+            result.process_status = EXP_PROCESS_STATUS_UNKNOWN;
+            break;
         }
         }
 
+        result.process_code   = status.si_status;
         return result;
     }
 }
