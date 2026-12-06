@@ -103,12 +103,14 @@ set(SOURCE_FILES
   ${EXP_SOURCE_DIR}/support/bitset.c
   ${EXP_SOURCE_DIR}/support/cli_option_parser.c
   ${EXP_SOURCE_DIR}/support/constant_string.c
+  ${EXP_SOURCE_DIR}/support/dir.c
   ${EXP_SOURCE_DIR}/support/hash.c
   ${EXP_SOURCE_DIR}/support/io.c
   ${EXP_SOURCE_DIR}/support/message.c
   ${EXP_SOURCE_DIR}/support/nearest_power.c
   ${EXP_SOURCE_DIR}/support/numeric_conversions.c
   ${EXP_SOURCE_DIR}/support/panic.c
+  ${EXP_SOURCE_DIR}/support/path.c
   ${EXP_SOURCE_DIR}/support/process.c
   ${EXP_SOURCE_DIR}/support/random.c
   ${EXP_SOURCE_DIR}/support/scalar.c

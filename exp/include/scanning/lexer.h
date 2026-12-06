@@ -26,6 +26,7 @@ typedef struct Lexer {
     const char *buffer;
     const char *token;
     const char *cursor;
+    const char *end;
     u64         line;
     u64         column;
     u64         length;

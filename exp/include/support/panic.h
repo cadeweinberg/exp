@@ -19,7 +19,38 @@
 
 #include "support/string_view.h"
 
+/**
+ * @brief write msg to stderr and abort the current process
+ *
+ * @note if compiled in debug mode, a breakpoint is emitted,
+ * which should cause the program to halt under debugging at 
+ * the point of panic.
+ *
+ * @note the msg is written using the "message" subroutine
+ * and thus is formatted as: "[fatal @ <file>:<line>] <msg>\n"
+ *
+ * @param msg the message to print before exit
+ * @param file the filename where the panic is called from
+ * @param line the line number where the panic is called from
+ */
 [[noreturn]] void panic(StringView msg, const char *file, i32 line);
+
+/**
+ * @brief write msg and the current error stored in errno at the point 
+ * when panic is called to stderr and abort the current process
+ *
+ * @note if compiled in debug mode, a breakpoint is emitted,
+ * which should cause the program to halt under debugging at 
+ * the point of panic.
+ *
+ * @note the msg is written using the "message" subroutine
+ * and thus is formatted as: 
+ * "[fatal @ <file>:<line>] <msg> :: <strerror(errno)>\n"
+ *
+ * @param msg the message to print before exit
+ * @param file the filename where the panic is called from
+ * @param line the line number where the panic is called from
+ */
 [[noreturn]] void panic_errno(StringView msg, const char *file, i32 line);
 
 #define PANIC(msg)       panic(SV(msg), __FILE__, __LINE__)

@@ -16,11 +16,12 @@
  * You should have received a copy of the GNU General Public License
  * along with exp.  If not, see <http://www.gnu.org/licenses/>.
  */
-#include <assert.h>
+
 #include <ctype.h>
 #include <string.h>
 
 #include "scanning/lexer.h"
+#include "support/assert.h"
 
 Lexer lexer_create() {
     Lexer lexer;
@@ -29,26 +30,34 @@ Lexer lexer_create() {
 }
 
 void lexer_init(Lexer *restrict lexer) {
-    assert(lexer != NULL);
+    exp_assert(lexer != NULL);
     lexer->length = 0;
-    lexer->buffer = lexer->cursor = lexer->token = NULL;
+    lexer->buffer = lexer->cursor = lexer->token = lexer->end = NULL;
     lexer->line = lexer->column = 1;
 }
 
 void lexer_reset(Lexer *restrict lexer) {
-    assert(lexer != NULL);
+    exp_assert(lexer != NULL);
     lexer_init(lexer);
 }
 
 void lexer_set_view(Lexer *restrict lexer, char const *buffer, u64 length) {
-    assert(lexer != NULL);
+    exp_assert(lexer != NULL);
     lexer->buffer = lexer->cursor = lexer->token = buffer;
     lexer->length                                = length;
+    lexer->end                                   = buffer + length;
+}
+
+static u64 lexer_remaining(Lexer const *restrict lexer) {
+    return (u64)(lexer->end - lexer->cursor);
 }
 
 bool lexer_at_end(Lexer *restrict lexer) {
-    assert(lexer != NULL);
-    return (u64)(lexer->cursor - lexer->buffer) >= lexer->length;
+    exp_assert(lexer != NULL);
+    if (lexer->cursor == NULL || lexer->end == NULL) { return true; }
+    // '<' between NULL ptrs is undefined behavior
+    exp_assert(lexer->cursor <= lexer->end);
+    return lexer->cursor == lexer->end;
 }
 
 static u64 lexer_current_text_length(Lexer const *restrict lexer) {
@@ -56,19 +65,19 @@ static u64 lexer_current_text_length(Lexer const *restrict lexer) {
 }
 
 StringView lexer_current_text(Lexer const *restrict lexer) {
-    assert(lexer != NULL);
+    exp_assert(lexer != NULL);
     StringView result =
         string_view(lexer->token, lexer_current_text_length(lexer));
     return result;
 }
 
 u64 lexer_current_line(Lexer const *restrict lexer) {
-    assert(lexer != NULL);
+    exp_assert(lexer != NULL);
     return lexer->line;
 }
 
 u64 lexer_current_column(Lexer const *restrict lexer) {
-    assert(lexer != NULL);
+    exp_assert(lexer != NULL);
     return lexer->column;
 }
 
@@ -77,22 +86,24 @@ static bool isid(char c) {
 }
 
 static char lexer_next(Lexer *restrict lexer) {
+    if (lexer_at_end(lexer)) { return '\0'; }
     lexer->column++;
     lexer->cursor++;
     return lexer->cursor[-1];
 }
 
-static char lexer_peek(Lexer *restrict lexer) { return *lexer->cursor; }
+static char lexer_peek(Lexer *restrict lexer) { 
+    if (lexer_at_end(lexer)) { return '\0'; }
+    return *lexer->cursor; 
+}
 
 static char lexer_peek_next(Lexer *restrict lexer) {
-    if (lexer_at_end(lexer)) { return '\0'; }
-
+    if (lexer_remaining(lexer) < 2) { return '\0'; }
     return lexer->cursor[1];
 }
 
 static void lexer_skip_whitespace(Lexer *restrict lexer) {
     while (1) {
-        if (lexer_at_end(lexer)) break;
         switch (lexer_peek(lexer)) {
         case '\n':
             lexer->column = 1;
@@ -116,8 +127,6 @@ static void lexer_skip_whitespace(Lexer *restrict lexer) {
 }
 
 static bool lexer_match(Lexer *restrict lexer, char c) {
-    if (lexer_at_end(lexer)) { return 0; }
-
     if (lexer_peek(lexer) != c) { return 0; }
 
     lexer->column++;
@@ -228,7 +237,7 @@ static Token lexer_identifier(Lexer *restrict lexer) {
 }
 
 Token lexer_scan(Lexer *restrict lexer) {
-    assert(lexer != NULL);
+    exp_assert(lexer != NULL);
     if (lexer_at_end(lexer)) { return TOK_END; }
 
     lexer_skip_whitespace(lexer);

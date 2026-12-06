@@ -29,6 +29,7 @@
 #include "support/scalar.h"
 #include "support/string_view.h"
 
+bool file_exists(char const *restrict path);
 FILE *file_open(char const *restrict path, char const *restrict modes);
 void file_close(FILE *restrict file);
 void file_remove(char const *restrict path);

@@ -47,10 +47,11 @@
 
 [[noreturn]] void panic_errno(StringView msg, const char *file, i32 line) {
     exp_assert(file != NULL);
+    // <msg> :: <strerror(errno)>
     static char const text[]    = " :: ";
     char const       *errmsg    = strerror(errno);
     u64               redlen    = sizeof(ANSI_COLOR_RED) - 1;
-    u64               rstlen    = sizeof(ANSI_COLOR_RED) - 1;
+    u64               rstlen    = sizeof(ANSI_COLOR_RESET) - 1;
     u64               errmsglen = strlen(errmsg);
     u64               textlen   = sizeof(text) - 1;
     u64               buflen =
