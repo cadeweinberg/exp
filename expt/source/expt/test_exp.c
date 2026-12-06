@@ -28,7 +28,7 @@
 #include "support/path.h"
 #include "support/process.h"
 #include "support/string.h"
-#include "test_exp.h"
+#include "expt/test_exp.h"
 
 static char const *exp_path = EXP_BINARY_DIR "/exp/source/exp";
 

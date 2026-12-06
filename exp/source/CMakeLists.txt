@@ -72,6 +72,7 @@ set(SOURCE_FILES
   ${EXP_SOURCE_DIR}/core/evaluate.c
   ${EXP_SOURCE_DIR}/core/link.c
 
+  ${EXP_SOURCE_DIR}/env/artifact.c
   ${EXP_SOURCE_DIR}/env/cli_options.c
   ${EXP_SOURCE_DIR}/env/context.c
   ${EXP_SOURCE_DIR}/env/error.c

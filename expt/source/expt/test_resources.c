@@ -9,7 +9,7 @@
 #include "support/io.h"
 #include "support/message.h"
 #include "support/panic.h"
-#include "test_resources.h"
+#include "expt/test_resources.h"
 
 void test_resources_gather(TestResources *test_resources,
                            char const    *directory);

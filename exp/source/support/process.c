@@ -18,6 +18,7 @@
  */
 
 #include <stdlib.h>
+#include <errno.h>
 
 #include "support/config.h"
 #include "support/message.h"
@@ -28,6 +29,73 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+SpawnResult spawn_blocking(char const *cmd, i32 argc, char const *argv[]) {
+    SpawnResult result = {};
+
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC) < 0) {
+        result.success             = false;
+        result.spawn_failure.msg   = "pipe2";
+        result.spawn_failure.errno = errno;
+        return result;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        result.success             = false;
+        result.spawn_failure.msg   = "fork";
+        result.spawn_failure.errno = errno;
+
+        if (close(fds[0]) < 0) {
+            // and this is the reason we need a dynamic list of errors.
+            result.spawn_failure.msg   = "close";
+            result.spawn_failure.errno = errno;
+            return result;
+        }
+
+        if (close(fds[1]) < 0) {
+            result.spawn_failure.msg   = "close";
+            result.spawn_failure.errno = errno;
+            return result;
+        }
+
+        return result;
+    } else if (pid == 0) {
+        // child
+        if (close(fds[0]) < 0) {
+            result.spawn_failure.msg   = "close";
+            result.spawn_failure.errno = errno;
+        }
+
+        execvp(cmd, (char *const *)argv);
+
+        result.success             = false;
+        result.spawn_failure.msg   = "execvp";
+        result.spawn_failure.errno = errno;
+        return result;
+    } else {
+        siginfo_t status = {};
+        if (waitid(P_PID, (id_t)pid, &status, WEXITED | WSTOPPED) < 0) {
+            PANIC_ERRNO("waitid");
+        }
+
+        ProcessResult result = {};
+        switch(status.si_code) {
+        case CLD_EXITED: {
+            result.process_status = EXP_PROCESS_STATUS_EXITED;
+            result.process_code   = status.si_status;
+            break;
+        }
+
+        case CLD_KILLED: {
+
+        }
+        }
+
+        return result;
+    }
+}
 
 i32 process(char const *cmd, i32 argc, char const *argv[]) {
     pid_t pid = fork();

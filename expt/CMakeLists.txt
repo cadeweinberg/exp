@@ -16,18 +16,23 @@
 # along with exp.  If not, see <https://www.gnu.org/licenses/>.
 cmake_minimum_required(VERSION 3.20)
 
-set(LIBEXP_TEST_SOURCES
-  ${EXP_TEST_DIR}/expt/munit.c
-  ${EXP_TEST_DIR}/expt/test_exp.c
-  ${EXP_TEST_DIR}/expt/test_resources.c
+set(LIBNAME expt)
+
+set(EXPT_SOURCES
+  ${EXPT_SOURCE_DIR}/expt/munit.c
+  ${EXPT_SOURCE_DIR}/expt/test_exp.c
+  ${EXPT_SOURCE_DIR}/expt/test_resources.c
 )
 
-add_library(expt ${LIBEXP_TEST_SOURCES})
-target_include_directories(expt PRIVATE
-${EXP_INCLUDE_DIR}
-${EXP_TEST_DIR}/expt
+add_library(${LIBNAME})
+target_sources(${LIBNAME} PRIVATE
+  ${EXPT_SOURCES}
 )
-target_compile_options(expt PRIVATE ${EXP_COMPILE_OPTIONS})
-target_link_options(expt PRIVATE ${EXP_LINK_OPTIONS})
-target_link_libraries(expt PRIVATE exp_common)
+target_include_directories(${LIBNAME} PRIVATE
+${EXP_INCLUDE_DIR}
+${EXPT_INCLUDE_DIR}
+)
+target_compile_options(${LIBNAME} PRIVATE ${EXP_COMPILE_OPTIONS})
+target_link_options(${LIBNAME} PRIVATE ${EXP_LINK_OPTIONS})
+target_link_libraries(${LIBNAME} PRIVATE exp_common)
 

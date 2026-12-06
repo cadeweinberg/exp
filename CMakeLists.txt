@@ -35,15 +35,30 @@ project(EXP
   DESCRIPTION "A hobby programming language."
 )
 
-set(EXP_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/exp/include")
-set(EXP_SOURCE_DIR "${PROJECT_SOURCE_DIR}/exp/source")
+set(EXP_BASE_DIR ${PROJECT_SOURCE_DIR})
+set(EXP_DIR ${EXP_BASE_DIR}/exp)
+set(EXP_INCLUDE_DIR ${EXP_DIR}/include)
+set(EXP_SOURCE_DIR ${EXP_DIR}/source)
 
-set(EXP_TEST_DIR "${PROJECT_SOURCE_DIR}/test")
+set(EXPRT_DIR ${EXP_BASE_DIR}/exprt)
+set(EXPRT_INCLUDE_DIR ${EXPRT_DIR}/include)
+set(EXPRT_SOURCE_DIR ${EXPRT_DIR}/source)
+
+set(EXPS_DIR ${EXP_BASE_DIR}/exps)
+set(EXPS_INCLUDE_DIR ${EXPS_DIR}/include)
+set(EXPS_SOURCE_DIR ${EXPS_DIR}/source)
+
+set(EXPT_DIR ${EXP_BASE_DIR}/expt)
+set(EXPT_INCLUDE_DIR ${EXPT_DIR}/include)
+set(EXPT_SOURCE_DIR ${EXPT_DIR}/source)
+
+set(EXP_TESTS_DIR ${EXP_BASE_DIR}/tests)
+set(EXP_TESTS_INCLUDE_DIR ${EXP_TESTS_DIR}/include)
+set(EXP_TESTS_SOURCE_DIR ${EXP_TESTS_DIR}/source)
+set(EXP_TESTS_FIXTURES_DIR ${EXP_TESTS_DIR}/fixtures)
+
 set(EXP_TEST_RESOURCES_DIR "${EXP_TEST_DIR}/resources")
 set(EXP_BINARY_DIR "${PROJECT_BINARY_DIR}")
-
-set(EXP_RUNTIME_DIR "${PROJECT_SOURCE_DIR}/exprt")
-set(EXP_RUNTIME_BINARY_DIR "${EXP_BINARY_DIR}/exprt")
 
 set(EXP_WARNINGS -Wall -Wdeprecated -Wextra -Wpedantic -Wconversion -Werror)
 set(EXP_SANITIZERS -fsanitize=address,undefined,leak)
@@ -98,10 +113,11 @@ endif()
 message(STATUS "C compiler ${CMAKE_C_COMPILER}")
 message(STATUS "C standard ${CMAKE_C_STANDARD}")
 
-add_subdirectory(${EXP_RUNTIME_DIR})
+add_subdirectory(${EXPT_DIR})
+add_subdirectory(${EXPRT_DIR})
 add_subdirectory(${EXP_SOURCE_DIR})
 
 include(CTest)
-add_subdirectory(${EXP_TEST_DIR})
+add_subdirectory(${EXP_TESTS_DIR})
 
 

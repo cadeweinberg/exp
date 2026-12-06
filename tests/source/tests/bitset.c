@@ -17,24 +17,30 @@
  * along with exp.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "tests/bitset.h"
 #include "support/bitset.h"
 
-i32 bitset_tests([[maybe_unused]] i32 argc, [[maybe_unused]] char **argv) {
-    i32 result = 0;
-
+static MunitResult test_set_and_clear(
+    [[maybe_unused]] const MunitParameter params[],
+    [[maybe_unused]] void *fixture) {
     Bitset bitset = bitset_create();
     bitset_set(&bitset, 0);
     bitset_set(&bitset, 1);
 
-    result += (bitset_check(&bitset, 0) == true) ? 0 : 1;
-    result += (bitset_check(&bitset, 1) == true) ? 0 : 1;
-    result += (bitset_check(&bitset, 2) == false) ? 0 : 1;
-    result += (bitset_check(&bitset, 3) == false) ? 0 : 1;
+    munit_assert_true(bitset_check(&bitset, 0));
+    munit_assert_true(bitset_check(&bitset, 1));
+    munit_assert_false(bitset_check(&bitset, 2));
+    munit_assert_false(bitset_check(&bitset, 3));
 
     bitset_clear(&bitset, 0);
     bitset_clear(&bitset, 1);
-    result += (bitset_check(&bitset, 0) == false) ? 0 : 1;
-    result += (bitset_check(&bitset, 1) == false) ? 0 : 1;
+    munit_assert_false(bitset_check(&bitset, 0));
+    munit_assert_false(bitset_check(&bitset, 1));
 
-    return result;
+    return MUNIT_OK;
 }
+
+MunitTest bitset_tests[] = {
+    {.name = "/set_and_clear", .test = test_set_and_clear},
+    {0},
+};

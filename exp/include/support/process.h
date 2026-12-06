@@ -19,6 +19,40 @@
 
 #include "support/scalar.h"
 
+typedef enum _ProcessSignal {
+    EXP_PROCESS_SIGNAL_USER,
+} ProcessSignal;
+
+typedef enum _ProcessStatus {
+    EXP_PROCESS_STATUS_EXITED,
+    EXP_PROCESS_STATUS_KILLED,
+    EXP_PROCESS_STATUS_DUMPED,
+    EXP_PROCESS_STATUS_STOPPED,
+    EXP_PROCESS_STATUS_TRAPPED,
+    EXP_PROCESS_STATUS_CONTINUED,
+    EXP_PROCESS_STATUS_UNKNOWN,
+} ProcessStatus;
+
+typedef struct _ProcessResult {
+    ProcessStatus process_status;
+    i32           process_code;
+} ProcessResult;
+
+typedef struct _SpawnFailure {
+    char const *msg;
+    int         errno;
+} SpawnFailure;
+
+typedef struct _SpawnResult {
+    bool success;
+    union {
+        ProcessResult process_result;
+        SpawnFailure  spawn_failure;
+    };
+} SpawnResult;
+
+ProcessResult spawn_blocking(char const *cmd, i32 argc, char const *argv[]);
+
 /**
  * @brief fork/execvp the given file, passing args
  *

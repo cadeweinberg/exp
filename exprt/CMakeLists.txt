@@ -16,25 +16,18 @@
 # along with exp.  If not, see <https://www.gnu.org/licenses/>.
 cmake_minimum_required(VERSION 3.20)
 
-set(EXP_START_SOURCES
-  ${EXP_RUNTIME_DIR}/source/exp_start.s
+set(LIBNAME exprt)
+set(EXPRT_SOURCES
+  ${EXPRT_SOURCE_DIR}/exp_syscalls.s
+  ${EXPRT_SOURCE_DIR}/exp_byte.s
 )
 
-add_library(exprts
-  ${EXP_START_SOURCES}
+add_library(${LIBNAME}
+  ${EXPRT_SOURCES}
 )
-
-set(EXP_RUNTIME_SOURCES
-  ${EXP_RUNTIME_DIR}/source/exp_syscalls.s
-  ${EXP_RUNTIME_DIR}/source/exp_byte.s
-)
-
-add_library(exprt
-  ${EXP_RUNTIME_SOURCES}
-)
-target_include_directories(exprt PUBLIC 
-  ${EXP_RUNTIME_DIR}/include
-  ${EXP_SUPPORT_DIR}/include
+target_include_directories(${LIBNAME} PUBLIC 
+  ${EXPRT_INCLUDE_DIR}
+  ${EXP_INCLUDE_DIR}
 )
 
 

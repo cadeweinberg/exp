@@ -1,140 +1,78 @@
+# EXP development checklist
 
-# TODO
+Use EXP to study how IR representation, lowering strategy, and allocation
+affect compiler performance. Keep the current C and x86-64 implementation
+as the baseline for comparisons.
 
-- refactor exp to process an assembly like lang.
-- sized integer support
+## Current baseline
 
-## refactor exp to process an assembly like lang
+- [x] The compiler and resource fixtures use private temporary directories.
+- [x] `-o` selects the primary artifact, with source alias checks.
+- [x] Coverage instrumentation works with CTest and `gcovr`.
+- [x] µnit is available in the test support library.
+- [x] The renamed `exprt` and `expt` build works with the existing suite.
 
-### Project Restructuring
+## Next milestone — Discoverable compiler fixtures
 
-- [] each subcomponent of the compiler needs it's own library.
-     This should ease maintinence of the project as a whole,
-     as it will make visible the API surface of each component.
-     And properly managing the API surface will be what increases 
-     the modularity of the system, reduce maintinence headaches
-     and allow new components to be developed and plugged in to the 
-     existing system.
-  - [] support: holds basic program utilities and platform specific
-       abstractions. This is the library which is used to abstract 
-       the implementation of the compiler away from the differences 
-       between C on Linux, Windows, macOS, BSD, etc...
-       It defines, String, Assert, Breakpoint, Process, Message, etc
-  - [] context: holds the context specific information to the current 
-       run of the compiler. This is where the incoming arguments to 
-       the program are parsed, where the options controlling the 
-       compilation process are decided, and where the process of compilation 
-       as a whole is orchestrated. It defines Context, ProgramOptions,
-       StringInterner, TypeInterner.
-  - [] scanning: holds the frontend tokenization and parsing logic 
-       which is used to construct the TIIR. It defines, Token, Lexer,
-       Parser,
-  - [] TIIR: holds the target independent intermediate representation.
-       This is the library which defines the API surface of the 
-       representation, the different passes of the compiler will 
-       interact via this API, instead of knowing the details of the 
-       TIIR directly. if the API is well-designed, this is possible.
-       Theoretically we should be able to swap out the underlying 
-       memory representation of the TIIR and have the rest of the 
-       compiler still work.
-       I am conceptualizing it as defining Instruction, Operand, Function,
-       Module,
-  - [] passes: holds the API of the various passes over the TIIR, which 
-       either verify, mutate, or lower the TIIR to the TSIR. It is the 
-       boundary between the the TIIR and the TSIR, as well as the 
-       implementation of the Code Generator.
-       I am conceptualizing it as defining objects such as PassManager,
-       VerifyModulePass, DominatorPass, RegisterAllocationPass,
-       StrengthReductionPass, FunctionInliningPass, LoopUnrollingPass,
-       SerializePass, etc.
-  - [] TSIR: holds the target specific intermediate representation.
-       This is the library which defined the API surface of the 
-       TSIR, and abstracts the different passes of the compiler away 
-       from the details of which particular target architecture is 
-       being lowered to. It is simultaneously the API boundary of the 
-       Target Architecture libraries. Such that a new target architecture 
-       may be supported by providing the implementation details of the 
-       API, and in this way new targets may be added to the compiler.
-       and these new targets can reuse the same optimizations available.
-       I am conceptualizing it as defining objects such as: 
-       TargetInstruction, TargetFunction, TargetObjectFile, TargetDebugInformation,
-       etc,
+- [ ] Make building the test target also build the compiler and the runtime
+  archives required by resource fixtures.
+- [ ] Convert one existing unit suite to µnit. Add stable test listing and
+  exact-name selection, then register the discovered cases with CTest.
+- [ ] Give the fixture runner separate compiler and program outcomes.
+  Capture stdout and stderr, and distinguish exit status, signal, and launch
+  failure. Keep each fixture isolated in its own temporary directory.
+- [ ] Register one fixture for each outcome: compile success, compile failure,
+  program success, and program failure. Verify that a result above 255 can be
+  tested through stdout and that an unexpected signal fails the test.
+- [ ] Replace filename-encoded expectations with explicit fixture entries.
+  Migrate the remaining unit tests and verify per-case reruns and CI reporting.
+- [ ] Add a repeatable coverage report over the registered suite. Use uncovered
+  behavior to guide tests for parsing, type inference, values, registers, and
+  context ownership.
 
-- [] We don't provide a runtime library ourselves. That is the job of the language
-     implemented on top of exp. This program is more akin to an assembler that just 
-     creates the object files to then subsequently be linked together. 
-     This is a major overhaul of the direction of the project.
+See [Testing direction](testing-direction.md).
 
-### Scanning
-- [] define a new grammar for this assembly like langauge
-- [] rewrite the token set to the new set needed by the new grammar
-- [] rewrite the lexer in re2c to begin support for utf8
-- [] rewrite the parser to the new grammar
-  - [] The parser uses a new InstructionBuilder Struct to construct instructions
-       We can use the implementation of InstructionBuilder to encapsulate trivial
-       constant folding, and reduce the complexity of the Context
+## Error reporting and cleanup
 
-### IMR -> TIIR
+- [ ] Return recoverable internal failures to the driver so it can clean up.
+  Preserve the original failure and report cleanup errors alongside it.
+- [ ] Collect multiple user diagnostics and internal errors. Decide where
+  the collection lives and when each stage can safely continue.
+- [ ] Test diagnostic identifiers and source spans. Use exact text tests for
+  the diagnostic formatter.
+- [ ] Add regressions for missing CLI input, function fallthrough, wide
+  `i64` immediates, and preservation of sources and sibling artifacts.
 
-- [] rename IMR to TIIR project wide.
-- [] Instructions need to be reworked to support the new grammar.
-  - [] There structure of Opcode kind + 3 variant Operands forces our
-       hand into having 3 nested switch statements to support the
-       generation of code for each form of the instruction.
-       it is my opinion that a single large switch statement will be
-       faster, and less of a maintinence headache. We will be moving
-       towards encoding the layout of the instruction into the Opcode
-       of the instruction. so once you select over the opcode you
-       immediately know which variant each of the operands to the
-       instruction are, and can begin generating code.
-- [] rewrite Tuples, they need to be held per function, instead of globally.
-- [] The context and the current TranslationUnit are currently the same structure.
-     This might be too much responsibility for a single object. We need to
-     define a TranslationUnit object and have it model only the responsibilities
-     of the TU specifically. The Context can manage the responsibilities which
-     are more general than a particular TU, such as which target we are lowering to,
-     and the storage of the current error set and so on.
-- [] Locals currently store their lifetime, is that pass-specific knowledge
-     or is that knowledge that each pass will use?
-- [] Design a PassManager which allows the definition and sequencing of distinct
-     passes over the IR. Currently, the set and sequence of passes is hard-coded
-     into the definition of the "compile" function. We can create a structure
-     which allows us to register a set and sequence of passes, and then run that
-     sequence in order to perform all analysis, optimization, code generation, and
-     serialization work.
+## Target-independent IR and input
 
-### Intrinsics
-<<<<<<< HEAD
+- [ ] Put instruction traversal, creation, and mutation behind an IR API.
+  Start with one function that passes through parsing, analysis, lowering,
+  and IR emission using that API.
+- [ ] Expose IR emission through the driver. Round-trip one function through
+  canonical text and verify that formatting it twice gives identical output.
+- [ ] Develop the [grammar draft](grammar.md) into a target-independent
+  input format for instructions, basic blocks, types, and metadata, including
+  debug information. Define how a separate frontend hands IR to EXP.
+- [ ] Introduce a target-lowering interface and adapt x86 lowering to it.
+  Keep the dispatch mechanism open until the required operations are clear.
 
-- [] compiler intrinsics are specific functionality that is built into the compiler
-     and not provided by the standard library to user code. they are meant to be
-     the necessary bits of plumbing to build a standard library on top of.
-     I am not satisfied with their implementation as a free-function which always
-=======
-- [] compiler intrinsics are specific functionality that is built into the compiler 
-     and not provided by the standard library to user code. they are meant to be 
-     the necessary bits of plumbing to build a standard library on top of. 
-     I am not satisfied with their implementation as a free-function which always 
->>>>>>> parent of 150b076 (clean slate restructure)
-     takes a Context pointer. Though I am not sure where to take them either.
-- [] align_of and size_of are target dependent functionality. we need to decide on
-     a target specific API boundary that we can interface with, so the functions are
-     available, and provided by a backed that can be selected over.
-- [] type_of is an intrinsic in a higher level language, I wanted to provide it for a
-     theoretical typeof(...) expression in said higher level language. As our target
-     is no longer a higher level language, is the intrinsic even needed?
+## Research experiments
 
-### Support
-- [] rewrite error handling
-  - [] errors need to be held in a list in the context.
-  - [] we need a new ErrorBuilder structure to construct Errors, this will reduce
-       the complexity of the Context struct.
-  - [] we don't want to panic on stdlib errors, we want to produce an error with the
-       ErrorBuilding, and Log it to the Context.
+- [ ] Establish repeatable workloads, correctness checks, and profiling runs.
+- [ ] Compare object-based IR with fixed-length bytecode using the same API.
+- [ ] Compare lowering strategies and allocators one change at a time.
+- [ ] Record build settings and measurements for each variant.
 
-## Cleanup
+## Design questions to revisit
 
-- [] support/scalar.h is an abstruse name, i prefer its original name "support/int_types.h"
-- [] support/string.h is taking over the responsibilities of a support/path.h structure.
-     lets move path related functionality into a separate file. it can still use a string
-     as an implementation detail.
+- Which boundaries would benefit from separate libraries or a pass manager?
+- Where should translation-unit ownership, tuple storage, and lifetime
+  analysis results live?
+- Which integer widths and target layout queries belong in the IR contract?
+- What should EXP emit directly, and which runtime and linking responsibilities
+  should belong to the frontend?
+- Which lexer, instruction encoding, and naming changes support a concrete
+  requirement or experiment?
+
+See the [architecture review](code-and-architecture-review.md) for the
+original findings, verification results, and research rationale.
