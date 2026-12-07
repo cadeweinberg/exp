@@ -35,46 +35,6 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-/*
-Findings
-- Successful launches hang while reading the exec-status pipe.
-  [process.c (line 65)](/home/cade/Projects/programming/exp/exp/source/support/process.c:65) 
-  keeps reading until it gets count bytes. When execvp succeeds, O_CLOEXEC closes 
-  the child’s pipe end, so the parent gets EOF (read returns 0). The loop makes no 
-  progress and never exits.
-
-- success stays false even when the child exits normally.
-  [process.c (line 89)](/home/cade/Projects/programming/exp/exp/source/support/process.c:89)
-   zero-initializes the result, and the normal path never sets result.success = true. 
-   Callers will see failure even after the pipe handling is fixed.
-
-- The execvp failure path leaks the pipe descriptor and does not reap the child.
-  [process.c (line 145)](/home/cade/Projects/programming/exp/exp/source/support/process.c:145)
-   returns as soon as it reads the child’s error value. That bypasses both closing fds[0]
-    and waitid, leaving a descriptor open and the exited child unreaped.
-
-- Stopped children make this return before the process exits.
-  [process.c (line 153)](/home/cade/Projects/programming/exp/exp/source/support/process.c:153)
-   includes WSTOPPED, so waitid can report a stop event. The function then returns
-    EXP_PROCESS_CODE_STOPPED while the child is still alive.
-
-Other issues
-- [process.c (line 145)](/home/cade/Projects/programming/exp/exp/source/support/process.c:145)
- treats EOF as an integer value read from the pipe. EOF is a return condition from read, not
-  a value the child should send. The pipe protocol should distinguish “exec succeeded” from 
-  “child reported an exec error” through the read result.
-
-- [process.c (line 136)](/home/cade/Projects/programming/exp/exp/source/support/process.c:136)
- ignores failure to close the parent’s write end. If it remains open, it can prevent EOF from
-  reaching the parent.
-
-- The read, write, and wait calls treat EINTR as fatal; the loops should retry interrupted calls.
-  write_blocking can also loop forever if write returns zero for a nonzero request.
-
-- [process.c (line 134)](/home/cade/Projects/programming/exp/exp/source/support/process.c:134)
-  calls exit in the post-`fork` child. _exit avoids running inherited atexit handlers or flushing
-  copied stdio state.
-*/
 
 static size_t write_blocking(int fd, void *buffer, size_t count) {
     unsigned char *cursor = buffer; 
@@ -260,6 +220,7 @@ SpawnResult spawn_process_blocking(char const *cmd, char const *argv[]) {
         }
         }
 
+        // either the signal number or the childs exit status
         result.process.status = status.si_status;
         return result;
     }

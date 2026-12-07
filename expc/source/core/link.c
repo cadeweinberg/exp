@@ -38,8 +38,8 @@ i32 link(Context *restrict context) {
         "-o",
         out_path.ptr,
         obj_path.ptr,
-        EXP_RUNTIME_EXPS_PATH,
-        EXP_RUNTIME_EXPRT_PATH,
+        EXP_EXPS_PATH,
+        EXP_EXPRT_PATH,
         NULL,
     };
 

@@ -33,6 +33,8 @@ target_include_directories(${EXENAME} PRIVATE
 )
 target_compile_options(${EXENAME} PRIVATE ${EXP_COMPILE_OPTIONS})
 target_link_options(${EXENAME} PRIVATE ${EXP_LINK_OPTIONS})
-target_link_libraries(${EXENAME} PRIVATE exp_common expt m)
+target_link_libraries(${EXENAME} PRIVATE expc expt m)
 
 add_test(NAME /bitset/set_and_clear COMMAND ${EXENAME} /bitset/set_and_clear)
+
+add_dependencies(tests exp)

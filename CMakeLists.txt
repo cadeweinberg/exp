@@ -1,10 +1,20 @@
-
-# SPDX-License-Identifier: MIT
-
-
+# Copyright (C) 2026 Cade Weinberg
+# 
+# This file is part of exp.
+# 
+# exp is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+# 
+# exp is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+# 
+# You should have received a copy of the GNU General Public License
+# along with exp.  If not, see <https://www.gnu.org/licenses/>.
 cmake_minimum_required(VERSION 3.20)
-
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
   set(EXP_HOST_SYSTEM_LINUX true)
@@ -36,26 +46,32 @@ project(EXP
 )
 
 set(EXP_BASE_DIR    ${PROJECT_SOURCE_DIR})
+# exp is the target executable
 set(EXP_DIR         ${EXP_BASE_DIR}/exp)
 set(EXP_INCLUDE_DIR ${EXP_DIR}/include)
 set(EXP_SOURCE_DIR  ${EXP_DIR}/source)
 
+# expc is the common library holding the implementation details
 set(EXPC_DIR         ${EXP_BASE_DIR}/expc)
 set(EXPC_INCLUDE_DIR ${EXPC_DIR}/include)
 set(EXPC_SOURCE_DIR  ${EXPC_DIR}/source)
 
+# exprt is the runtime library required for built executables
 set(EXPRT_DIR         ${EXP_BASE_DIR}/exprt)
 set(EXPRT_INCLUDE_DIR ${EXPRT_DIR}/include)
 set(EXPRT_SOURCE_DIR  ${EXPRT_DIR}/source)
 
+# exps is the start shim library for running built executables
 set(EXPS_DIR         ${EXP_BASE_DIR}/exps)
 set(EXPS_INCLUDE_DIR ${EXPS_DIR}/include)
 set(EXPS_SOURCE_DIR  ${EXPS_DIR}/source)
 
+# expt is the testing support library
 set(EXPT_DIR         ${EXP_BASE_DIR}/expt)
 set(EXPT_INCLUDE_DIR ${EXPT_DIR}/include)
 set(EXPT_SOURCE_DIR  ${EXPT_DIR}/source)
 
+# tests holds all of the unit test code and fixtures
 set(EXP_TESTS_DIR          ${EXP_BASE_DIR}/tests)
 set(EXP_TESTS_INCLUDE_DIR  ${EXP_TESTS_DIR}/include)
 set(EXP_TESTS_SOURCE_DIR   ${EXP_TESTS_DIR}/source)
@@ -111,27 +127,20 @@ else() # Release, Debug, RelWithDebInfo, MinSizeRel
   set(EXP_LINK_OPTIONS)
 endif()
 
-add_subdirectory(${EXPC_DIR})
-add_subdirectory(${EXPT_DIR})
+# NOTE: !!order matters here!!
+# first add the rt (runtime) and s (start) libraries
+# because c (common) library requires their location
 add_subdirectory(${EXPRT_DIR})
 add_subdirectory(${EXPS_DIR})
+
+add_subdirectory(${EXPC_DIR})
 add_subdirectory(${EXP_DIR})
 
-# Resolve executable and runtime artifact paths from their CMake targets.
-target_compile_definitions(expc PRIVATE
-  EXP_RUNTIME_EXPRT_PATH="$<TARGET_FILE:exprt>"
-  EXP_RUNTIME_EXPS_PATH="$<TARGET_FILE:exps>"
-)
-target_compile_definitions(expt PRIVATE
-  EXP_EXECUTABLE_PATH="$<TARGET_FILE:exp>"
-)
+# t (test) requires the location of the executable (exp)
+add_subdirectory(${EXPT_DIR})
 
-# The compiler invokes ld with these runtime archives, and the fixture helper
-# runs the built compiler executable.
-add_dependencies(exp exprt exps)
 
 include(CTest)
 add_subdirectory(${EXP_TESTS_DIR})
-add_dependencies(tests exp)
 
 

@@ -33,17 +33,28 @@
 
 #define FIXTURE_PARAMETER_FIXTURE_NAME "fixture_name"
 
+// Fixtures can hold the expectation we have of them
+// case 1,2,3,4. and if they 
+
 typedef enum _FixtureExitKind {
-    FIXTURE_EXIT_KIND_EXIT,   // regular exit status
-    FIXTURE_EXIT_KIND_SIGNAL, // signal exit (Ctrl+C, Ctrl+D, etc)
+    EXP_FIXTURE_EXIT_KIND_EXIT,   // regular exit status
+    EXP_FIXTURE_EXIT_KIND_SIGNAL, // signal exit (Ctrl+C, Ctrl+D, etc)
 } FixtureExitKind;
 
+typedef enum _FixtureTextCheck {
+    EXP_FIXTURE_TEXT_SKIP,
+    EXP_FIXTURE_TEXT_IS_EMPTY,
+    EXP_FIXTURE_TEXT_IS_EXACTLY,
+    EXP_FIXTURE_TEXT_CONTAINS,
+} FixtureTextCheck;
+
 typedef struct _FixtureProcess {
-    char const     *command;
-    FixtureExitKind exit_kind;
-    int             exit_code;   // exit status or signal number
-    StringView      stdout_text; // NULL -> Skip, "" -> require empty output
-    StringView      stderr_text;
+    FixtureExitKind  exit_kind;
+    int              exit_status;   // exit status or signal number
+    FixtureTextCheck stdout_check;
+    FixtureTextCheck stderr_check;
+    StringView       stdout_text; // NULL -> Skip, "" -> require empty output
+    StringView       stderr_text;
 } FixtureProcess;
 
 typedef struct _Fixture {

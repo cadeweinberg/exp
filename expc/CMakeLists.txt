@@ -140,7 +140,12 @@ add_library(expc
 target_include_directories(expc PUBLIC 
   ${EXPC_INCLUDE_DIR}
 )
+# Resolve executable and runtime artifact paths from their CMake targets.
+target_compile_definitions(expc PRIVATE
+  EXP_EXPRT_PATH="$<TARGET_FILE:exprt>"
+  EXP_EXPS_PATH="$<TARGET_FILE:exps>"
+)
 target_compile_options(expc PUBLIC ${EXP_COMPILE_OPTIONS})
 target_link_options(expc PUBLIC ${EXP_LINK_OPTIONS})
-target_link_libraries(expc PUBLIC)
+target_link_libraries(expc PUBLIC m)
 

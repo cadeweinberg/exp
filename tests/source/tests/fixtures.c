@@ -19,12 +19,14 @@
 
 #include "tests/fixtures.h"
 
-#define FIXTURE_NAME_RETURN_IMMEDIATE_0 "/return/immediate/0"
-#define FIXTURE_PATH_RETURN_IMMEDIATE_0 "/fixtures/return/immediate/0.exp"
+#define EXP_FIXTURE_NAME_RETURN_IMMEDIATE_0 "/return/immediate/0"
+#define EXP_FIXTURE_PATH_RETURN_IMMEDIATE_0 "/fixtures/return/immediate/0.exp"
 
 static FixtureProcess fixture_process_return_immediate_0 = {
-    .exit_kind   = FIXTURE_EXIT_KIND_EXIT,
-    .exit_code   = 0,
+    .exit_kind   = EXP_FIXTURE_EXIT_KIND_EXIT,
+    .exit_status = 0,
+    .stdout_check = EXP_FIXTURE_TEXT_IS_EMPTY,
+    .stderr_check = EXP_FIXTURE_TEXT_IS_EMPTY,
     .stdout_text = {.length = 0, .ptr = ""},
     .stderr_text = {.length = 0, .ptr = ""},
 };
@@ -36,7 +38,7 @@ static FixtureProcess fixture_process_return_immediate_0 = {
 // "fixture_name" so we can ask munit for the "fixture_name" parameter
 // and get the fixtures name, such that is can be searched in the registry.
 static char *fixture_parameter_fixture_name_return_immediate_0[] = {
-    FIXTURE_NAME_RETURN_IMMEDIATE_0,
+    EXP_FIXTURE_NAME_RETURN_IMMEDIATE_0,
     NULL,
 };
 
@@ -50,11 +52,13 @@ static MunitParameterEnum fixture_parameters_return_immediate_0[] = {
 
 Fixture fixture_registry[] = {
     {
-        .name = FIXTURE_NAME_RETURN_IMMEDIATE_0,
-        .source = FIXTURE_PATH_RETURN_IMMEDIATE_0,
+        .name = EXP_FIXTURE_NAME_RETURN_IMMEDIATE_0,
+        .source = EXP_FIXTURE_PATH_RETURN_IMMEDIATE_0,
         .compiler = {
-            .exit_kind = FIXTURE_EXIT_KIND_EXIT,
-            .exit_code = 0,
+            .exit_kind   = EXP_FIXTURE_EXIT_KIND_EXIT,
+            .exit_status = 0,
+            .stdout_check = EXP_FIXTURE_TEXT_IS_EMPTY,
+            .stderr_check = EXP_FIXTURE_TEXT_IS_EMPTY,
             .stdout_text = {.length = 0, .ptr = ""},
             .stderr_text = {.length = 0, .ptr = ""},
         },
@@ -74,7 +78,7 @@ Fixture fixture_registry[] = {
 
 MunitTest fixture_tests[] = {
     {
-        .name       = FIXTURE_NAME_RETURN_IMMEDIATE_0,
+        .name       = EXP_FIXTURE_NAME_RETURN_IMMEDIATE_0,
         .test       = expt_fixture_test,
         .setup      = expt_fixture_ctor,
         .tear_down  = expt_fixture_dtor,

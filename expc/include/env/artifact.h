@@ -132,6 +132,8 @@ typedef struct _Artifact {
 void artifact_ctor(Artifact *artifact,
                    ArtifactPlan plan,
                    StringView source_path);
+char const *artifact_source_path(Artifact const *artifact);
+char const *artifact_executable_path(Artifact const *artifact);
 void artifact_derive_intermediate_paths(Artifact *artifact, 
                                         StringView temp_dir,
                                         StringView stem);

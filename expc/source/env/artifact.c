@@ -33,6 +33,16 @@ void artifact_ctor(Artifact *artifact,
     artifact->paths.executable = string_create();
 }
 
+char const *artifact_source_path(Artifact const *artifact) {
+    exp_assert(artifact != NULL);
+    return string_to_cstring(&artifact->paths.source);
+}
+
+char const *artifact_executable_path(Artifact const *artifact) {
+    exp_assert(artifact != NULL);
+    return string_to_cstring(&artifact->paths.executable);
+}
+
 static void derive_intermediate_path(String      *out,
                                      StringView   extension,
                                      StringView   temp,

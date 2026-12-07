@@ -28,8 +28,11 @@ target_sources(${LIBNAME} PRIVATE
   ${EXPT_SOURCES}
 )
 target_include_directories(${LIBNAME} PUBLIC
-${EXP_INCLUDE_DIR}
+${EXPC_INCLUDE_DIR}
 ${EXPT_INCLUDE_DIR}
+)
+target_compile_definitions(expt PRIVATE
+  EXP_EXECUTABLE_PATH="$<TARGET_FILE:exp>"
 )
 target_compile_options(${LIBNAME} PRIVATE ${EXP_COMPILE_OPTIONS})
 target_link_options(${LIBNAME} PRIVATE ${EXP_LINK_OPTIONS})

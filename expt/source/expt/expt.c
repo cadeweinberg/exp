@@ -19,13 +19,15 @@
 
 #include "expt/expt.h"
 
+#include "env/artifact.h"
 #include "support/io.h"
 #include "support/path.h"
 #include "support/dir.h"
 #include "support/process.h"
+#include "support/unreachable.h"
 
 
-MunitResult expt_fixture_test(MunitParameter const params[], void *data) {
+MunitResult expt_fixture_test([[maybe_unused]] MunitParameter const params[], void *data) {
     // So, we are given the test fixture as data
     Fixture *fixture = (Fixture *)data;
 
@@ -43,8 +45,84 @@ MunitResult expt_fixture_test(MunitParameter const params[], void *data) {
     // up by expt_fixture_dtor. So we need to ensure that we do not 
     // cause an assertion failure, causing the run of the fixture to 
     // exit early, causing the cleanup to not happen.
-    
-    
+    char const *cmd = EXP_EXECUTABLE_PATH;
+    char const **argv;
+    char const *compiler_argv[] = {
+        cmd,
+        artifact_source_path(&fixture->artifact),
+        NULL,
+    };
+    argv = compiler_argv;
+
+    SpawnResult spawn_result = 
+        spawn_process_blocking(cmd, argv);
+    FixtureProcess *compiler = &fixture->compiler;
+    switch (compiler->exit_kind) {
+    case EXP_FIXTURE_EXIT_KIND_EXIT: {
+        // require the compiler invokation to succeed, and the 
+        // exit code to match.
+        munit_assert(spawn_result.success == true);
+
+        // if the compilation process didn't exit normally,
+        // then the fixture failed
+        munit_assert(spawn_result.process.code == EXP_PROCESS_CODE_EXITED);
+        
+        // exit status matches
+        munit_assert(compiler->exit_status == spawn_result.process.status);
+        break;
+    }
+
+    case EXP_FIXTURE_EXIT_KIND_SIGNAL: {
+        munit_assert(spawn_result.success == true);
+
+        // if the compilation process wasn't killed by a signal,
+        // then the fixture failed.
+        munit_assert(spawn_result.process.code != EXP_PROCESS_CODE_EXITED);
+ 
+        // signale number matches
+        munit_assert(compiler->exit_status == spawn_result.process.status);
+        break;
+    }
+
+    default: {
+        EXP_UNREACHABLE();
+    }
+    }
+
+    // we aren't running the executable
+    if (fixture->program == NULL) {
+        return MUNIT_OK;
+    }
+
+    cmd = artifact_executable_path(&fixture->artifact);
+    char const *executable_argv[] = {
+        cmd,
+        NULL,
+    };
+    argv = executable_argv;
+    SpawnResult executable_result = spawn_process_blocking(cmd, argv);
+    FixtureProcess const *program = fixture->program;
+    switch (program->exit_kind) {
+    case EXP_FIXTURE_EXIT_KIND_EXIT: {
+        munit_assert(executable_result.success == true);
+        munit_assert(executable_result.process.code == EXP_PROCESS_CODE_EXITED);
+        munit_assert(executable_result.process.status == program->exit_status);
+        break;
+    }
+
+    case EXP_FIXTURE_EXIT_KIND_SIGNAL: {
+        munit_assert(executable_result.success == true);
+        munit_assert(executable_result.process.code != EXP_PROCESS_CODE_EXITED);
+        munit_assert(executable_result.process.status == program->exit_status);
+        break;
+    }
+
+    default: {
+        EXP_UNREACHABLE();
+    }
+    }
+
+    return MUNIT_OK;
 }
 
 static Fixture *expt_fixture_get(Fixture *registry, char const *name) {

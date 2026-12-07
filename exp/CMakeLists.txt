@@ -23,4 +23,8 @@ target_sources(exp PRIVATE
 target_include_directories(exp PUBLIC ${EXP_INCLUDE_DIR})
 target_compile_options(exp PUBLIC ${EXP_COMPILE_OPTIONS})
 target_link_options(exp PUBLIC ${EXP_LINK_OPTIONS})
-target_link_libraries(exp PUBLIC expc m)
+target_link_libraries(exp PUBLIC expc)
+
+# The compiler invokes ld with these runtime archives, and the fixture helper
+# runs the built compiler executable.
+add_dependencies(exp exprt exps)

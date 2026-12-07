@@ -27,7 +27,7 @@ add_library(${LIBNAME}
 )
 target_include_directories(${LIBNAME} PUBLIC 
   ${EXPRT_INCLUDE_DIR}
-  ${EXP_INCLUDE_DIR}
+  ${EXPC_INCLUDE_DIR}
 )
 
 
