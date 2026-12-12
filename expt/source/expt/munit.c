@@ -210,6 +210,18 @@ munit_log_internal(MunitLogLevel level, FILE* fp, const char* message) {
   munit_logf_internal(level, fp, "%s", message);
 }
 
+void reportf(MunitLogLevel level,
+             char const *filename,
+             int line,
+             char const *format,
+             ...) {
+  va_list vargs;
+
+  va_start(vargs, format);
+  munit_logf_exv(level, stderr, filename, line, format, vargs);
+  va_end(vargs);
+}
+
 void
 munit_logf_ex(MunitLogLevel level, const char* filename, int line, const char* format, ...) {
   va_list ap;

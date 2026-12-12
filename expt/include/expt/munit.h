@@ -183,6 +183,13 @@ typedef enum {
 #endif
 
 MUNIT_PRINTF(4, 5)
+void reportf(MunitLogLevel level,
+             char const *filename,
+             int line,
+             char const *format,
+             ...);
+
+MUNIT_PRINTF(4, 5)
 void munit_logf_ex(MunitLogLevel level, const char* filename, int line, const char* format, ...);
 
 #define munit_logf(level, format, ...) \

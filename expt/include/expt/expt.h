@@ -41,20 +41,42 @@ typedef enum _FixtureExitKind {
     EXP_FIXTURE_EXIT_KIND_SIGNAL, // signal exit (Ctrl+C, Ctrl+D, etc)
 } FixtureExitKind;
 
-typedef enum _FixtureTextCheck {
-    EXP_FIXTURE_TEXT_SKIP,
-    EXP_FIXTURE_TEXT_IS_EMPTY,
-    EXP_FIXTURE_TEXT_IS_EXACTLY,
-    EXP_FIXTURE_TEXT_CONTAINS,
-} FixtureTextCheck;
+typedef enum _FixtureDataKind {
+    EXP_FIXTURE_DATA_KIND_NONE,
+    EXP_FIXTURE_DATA_KIND_TEXT,
+    EXP_FIXTURE_DATA_KIND_FILE,
+} FixtureDataKind;
+
+typedef struct _FixtureData {
+    FixtureDataKind kind;
+    union {
+        StringView  text;
+        char const *path;
+    };
+} FixtureData;
+
+typedef enum _FixtureTestKind {
+    EXP_FIXTURE_TEST_KIND_NONE,
+    EXP_FIXTURE_TEST_KIND_IS_EMPTY,
+    EXP_FIXTURE_TEST_KIND_IS_EXACTLY,
+    // contains can be expanded to hold multiple values,
+    // separated in some manner, to allow for multiple 
+    // errors to be tested for. Alternatively, we may 
+    // add another test kind for expressly this purpose.
+    EXP_FIXTURE_TEST_KIND_CONTAINS,
+} FixtureTestKind;
+
+typedef struct _FixtureStreamTest {
+    FixtureTestKind kind;
+    FixtureData     data;
+} FixtureStreamTest;
 
 typedef struct _FixtureProcess {
-    FixtureExitKind  exit_kind;
-    int              exit_status;   // exit status or signal number
-    FixtureTextCheck stdout_check;
-    FixtureTextCheck stderr_check;
-    StringView       stdout_text; // NULL -> Skip, "" -> require empty output
-    StringView       stderr_text;
+    FixtureExitKind   exit_kind;
+    int               exit_status;   // exit status or signal number
+    FixtureData       input;
+    FixtureStreamTest output;
+    FixtureStreamTest error;
 } FixtureProcess;
 
 typedef struct _Fixture {
@@ -62,8 +84,6 @@ typedef struct _Fixture {
     char const           *source;   // relative path to fixture
     FixtureProcess        compiler; // expectations for the compiler
     FixtureProcess const *program;  // expectations for the fixture
-    String                temp;     // temporary directory for build artifact
-    Artifact              artifact; // The build artifact paths and modes`
 } Fixture;
 
 /*
@@ -89,7 +109,7 @@ typedef struct _Fixture {
  * in case 2, we expect the compiler to succeed, in the usual case we expect no
  * diagnositcs, (however it could be that we want to check for warnings 
  * generated as well. And thus there will be a produced artifact. This 
- * artifact is at a minimum checked for existance, however, more commonly 
+ * artifact is at a minimum checked for existence, however, more commonly 
  * we then want to test the produced artifact.
  *
  * which leads to case 3. where the produced artifact is defective in some 
@@ -104,7 +124,9 @@ typedef struct _Fixture {
  * There is a concern with this function having a lot of responsibility and 
  * branching paths, being that it is expected to be the common implementation 
  * for every fixture test. This can be mitigated if deemed necessary by perhaps
- * splitting the implementation into 4 functions for each case.
+ * splitting the implementation into 4 functions for each case. And thus 
+ * choosing between callbacks when declaring a new fixture in the registry.
+ * We'll see if thats necessary.
  */
 MunitResult expt_fixture_test(const MunitParameter params[], void *data);
 

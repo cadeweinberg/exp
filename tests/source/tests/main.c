@@ -34,7 +34,7 @@ static const MunitSuite root = {
 };
 
 int main(int argc, char **argv) {
-    return munit_suite_main(&root, NULL, argc, argv);
+    return munit_suite_main(&root, fixture_registry, argc, argv);
 }
 
 

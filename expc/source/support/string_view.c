@@ -38,9 +38,29 @@ StringView string_view_from_cstring(char const *cstring) {
 }
 
 bool string_view_equal(StringView sv1, StringView sv2) {
-    if (sv1.ptr == sv2.ptr) { return 1; }
-    if (sv1.length != sv2.length) { return 0; }
+    if (sv1.length != sv2.length) { return false; }
+    if (sv1.ptr == sv2.ptr) { return true; }
     return (memcmp(sv1.ptr, sv2.ptr, sv1.length) == 0);
 }
 
 bool string_view_empty(StringView sv) { return sv.length == 0; }
+
+bool string_view_contains(StringView needle, StringView haystack) {
+    // we want to use strstr(...) BUT that requires both to be NULL
+    // terminated. and we don't garuntee that with StringViews. 
+    // we can copy both into VLAs, or we could reimplement strstr
+    // with a n (length) parameter.
+    if (string_view_empty(needle)) { return true; }
+    if (needle.length > haystack.length) { return false; }
+
+    u64 last = haystack.length - needle.length;
+    for (u64 i = 0; i <= last; ++i) {
+        if ((needle.ptr[0] == haystack.ptr[i])
+         && (memcmp(haystack.ptr + i, needle.ptr, needle.length) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+

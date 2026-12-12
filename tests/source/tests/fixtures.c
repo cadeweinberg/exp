@@ -23,12 +23,8 @@
 #define EXP_FIXTURE_PATH_RETURN_IMMEDIATE_0 "/fixtures/return/immediate/0.exp"
 
 static FixtureProcess fixture_process_return_immediate_0 = {
-    .exit_kind   = EXP_FIXTURE_EXIT_KIND_EXIT,
-    .exit_status = 0,
-    .stdout_check = EXP_FIXTURE_TEXT_IS_EMPTY,
-    .stderr_check = EXP_FIXTURE_TEXT_IS_EMPTY,
-    .stdout_text = {.length = 0, .ptr = ""},
-    .stderr_text = {.length = 0, .ptr = ""},
+    .exit_kind    = EXP_FIXTURE_EXIT_KIND_EXIT,
+    .exit_status  = 0,
 };
 
 // The MunitTest expects a MunitParameterEnum, which is 
@@ -44,7 +40,7 @@ static char *fixture_parameter_fixture_name_return_immediate_0[] = {
 
 static MunitParameterEnum fixture_parameters_return_immediate_0[] = {
     {
-        .name  = FIXTURE_PARAMETER_FIXTURE_NAME,
+        .name   = FIXTURE_PARAMETER_FIXTURE_NAME,
         .values = fixture_parameter_fixture_name_return_immediate_0,
     },
     {0},
@@ -52,26 +48,13 @@ static MunitParameterEnum fixture_parameters_return_immediate_0[] = {
 
 Fixture fixture_registry[] = {
     {
-        .name = EXP_FIXTURE_NAME_RETURN_IMMEDIATE_0,
-        .source = EXP_FIXTURE_PATH_RETURN_IMMEDIATE_0,
+        .name     = EXP_FIXTURE_NAME_RETURN_IMMEDIATE_0,
+        .source   = EXP_FIXTURE_PATH_RETURN_IMMEDIATE_0,
         .compiler = {
             .exit_kind   = EXP_FIXTURE_EXIT_KIND_EXIT,
             .exit_status = 0,
-            .stdout_check = EXP_FIXTURE_TEXT_IS_EMPTY,
-            .stderr_check = EXP_FIXTURE_TEXT_IS_EMPTY,
-            .stdout_text = {.length = 0, .ptr = ""},
-            .stderr_text = {.length = 0, .ptr = ""},
         },
         .program = &fixture_process_return_immediate_0,
-        .artifact = {
-           .plan = {
-                .ir         = EXP_ARTIFACT_MODE_UNUSED,
-                .assembly   = EXP_ARTIFACT_MODE_TEMPORARY,
-                .object     = EXP_ARTIFACT_MODE_TEMPORARY,
-                .library    = EXP_ARTIFACT_MODE_TEMPORARY,
-                .executable = EXP_ARTIFACT_MODE_PRIMARY,
-            },
-        },
     },
     {0},
 };

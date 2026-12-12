@@ -35,32 +35,32 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+typedef enum _WriteErrnoResult {
+    EXP_WRITE_ERRNO_RESULT_SUCCESS,
+    EXP_WRITE_ERRNO_RESULT_WRITE_ERROR,
+} WriteErrnoResult;
 
-static size_t write_blocking(int fd, void *buffer, size_t count) {
-    unsigned char *cursor = buffer; 
-    size_t bytes_written = 0;
-    size_t bytes_to_write = count;
-    bool done_writing = false;
-    while (!done_writing) {
-        ssize_t wrote = write(fd, cursor, bytes_to_write);
-        if (wrote < 0) {
-            // #TODO: this is another spot where we have an error to report.
-            //  Which is difficult, because this is a child process, and the 
-            //  only mechanism to report is the write function which just
-            //  failed. In this case, We can panic. or we can...?
-            PANIC_ERRNO("write");
-        }
+static WriteErrnoResult write_errno(int fd, int *e) {
+    unsigned char *cursor = (unsigned char *)e;
+    size_t total = 0; 
 
-        bytes_written  += (size_t)wrote;
-        bytes_to_write -= (size_t)wrote;
-        cursor         += (size_t)wrote;
+    while (total < sizeof(*e)) {
+        ssize_t n = write(fd, cursor, sizeof(*e) - total);
 
-        if (bytes_written == count) {
-            done_writing = true;
+        if (n >= 0) {
+            total  += (size_t)n;
+            cursor += (size_t)n;
+        } else if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+
+            *e = errno;
+            return EXP_WRITE_ERRNO_RESULT_WRITE_ERROR;
         }
     }
 
-    return bytes_written;
+    return EXP_WRITE_ERRNO_RESULT_SUCCESS;
 }
 
 typedef enum _ReadExecErrorResult {
@@ -84,7 +84,7 @@ static ReadExecErrorResult read_exec_error(int fd, int *error_out) {
             if (total == 0) {
                 return EXP_READ_EXEC_ERROR_RESULT_EXEC_SUCCESS;
             }
-
+            // #NOTE: do we want to continue here instead?
             return EXP_READ_EXEC_ERROR_RESULT_READ_TRUNCATED;
         } else if (errno == EINTR) {
             continue;
@@ -97,8 +97,59 @@ static ReadExecErrorResult read_exec_error(int fd, int *error_out) {
     return EXP_READ_EXEC_ERROR_RESULT_EXEC_FAILED;
 }
 
-SpawnResult spawn_process_blocking(char const *cmd, char const *argv[]) {
+static bool redirect_stream(ProcessStream *target, int stream) {
+    switch (target->mode) {
+    case EXP_PROCESS_STREAM_MODE_UNCAPTURED: {
+        break;
+    }
+
+    case EXP_PROCESS_STREAM_MODE_FILE: {
+        if (dup2(target->file, stream) < 0) {
+            return false;
+        }
+        break;
+    }
+
+    default: {
+        PANIC("unknown ProcessStreamMode");
+    }
+    }
+
+    return true;
+}
+
+static bool redirect_stdio(ProcessState *state) {
+    if (!redirect_stream(&state->input, STDIN_FILENO)) {
+        return false;
+    }
+
+    if (!redirect_stream(&state->output, STDOUT_FILENO)) {
+        return false;
+    }
+
+    if (!redirect_stream(&state->error, STDERR_FILENO)) {
+        return false;
+    }
+
+    return true;
+}
+
+static bool validate_stdio_redirects(ProcessState *state) {
+    if (state->input.file <= STDERR_FILENO) { return false; }
+    if (state->output.file <= STDERR_FILENO) { return false; }
+    if (state->error.file <= STDERR_FILENO) { return false; }
+    return true;
+}
+
+SpawnResult spawn_process_blocking(char const *cmd, ProcessState *state) {
     SpawnResult result = {};
+
+    if (!validate_stdio_redirects(state)) {
+        result.success       = false;
+        result.failure.msg   = "bad file redirect";
+        result.failure.value = 0;
+        return result;
+    }
 
     int fds[2];
     if (pipe2(fds, O_CLOEXEC) < 0) {
@@ -125,10 +176,14 @@ SpawnResult spawn_process_blocking(char const *cmd, char const *argv[]) {
         // child
         close(fds[0]);
 
-        execvp(cmd, (char *const *)argv);
+        if (!redirect_stdio(state)) {
+            write_errno(fds[1], &errno);
+            _exit(EXIT_FAILURE);
+        }
 
-        int child_error = errno;
-        write_blocking(fds[1], &child_error, sizeof(child_error));
+        execvp(cmd, (char *const *)state->argv);
+
+        write_errno(fds[1], &errno);
         _exit(EXIT_FAILURE);
     } else {
         // parent
@@ -150,7 +205,7 @@ SpawnResult spawn_process_blocking(char const *cmd, char const *argv[]) {
         }
 
         case EXP_READ_EXEC_ERROR_RESULT_EXEC_FAILED: {
-            failure.msg   = "child: exec";
+            failure.msg   = "child: errno";
             failure.value = error;
             has_failure   = true;
             break;

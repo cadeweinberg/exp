@@ -26,11 +26,130 @@
 #include "support/process.h"
 #include "support/unreachable.h"
 
+typedef struct _FixtureRun {
+    Fixture const *spec;
+    String         temp;
+    Artifact       artifact;
+} FixtureRun;
 
-MunitResult expt_fixture_test([[maybe_unused]] MunitParameter const params[], void *data) {
+static bool fixture_output_search(FixtureTextCheck test, 
+                                  StringView needle,
+                                  StringView haystack) {
+    switch (test) {
+    case EXP_FIXTURE_TEXT_SKIP: { return true; }
+    case EXP_FIXTURE_TEXT_IS_EMPTY: {
+        return string_view_empty(haystack) && string_view_empty(needle);
+    }
+
+    case EXP_FIXTURE_TEXT_IS_EXACTLY: {
+        return string_view_equal(needle, haystack);
+    }
+
+    case EXP_FIXTURE_TEXT_CONTAINS: {
+        return string_view_contains(needle, haystack);
+    }
+    default: {
+        PANIC("unknown FixtureTextCheck");
+    }
+    }
+}
+
+static bool validate_process_result(FixtureProcess *expected,
+                                    ProcessResult *actual) {
+    switch (expected->exit_kind) {
+    case EXP_FIXTURE_EXIT_KIND_EXIT: {
+        if (actual->code != EXP_PROCESS_CODE_EXITED) { return false; }
+        if (actual->status != expected->exit_status) { return false; }
+        break;
+    }
+
+    case EXP_FIXTURE_EXIT_KIND_SIGNAL: {
+        if (actual->code == EXP_PROCESS_CODE_EXITED) { return false; }
+        if (actual->status != expected->exit_status) { return false; }
+        break;
+    }
+
+    default: {
+        PANIC("unknown FixtureExitKind");
+    }
+    }
+
+    return true;
+}
+
+static bool validate_process_stream_test_is_empty(FixtureStream *stream) {
+    bool success = true;
+    switch (stream->input_mode) {
+    case EXP_FIXTURE_STREAM_TEST_INPUT_MODE_TEXT: {
+        // test that the stream redirect is empty.
+        
+    }
+
+    case EXP_FIXTURE_STREAM_TEST_INPUT_MODE_FILE: {
+
+    }
+
+    default: {
+        PANIC("unknown FixtureStreamTestInputMode");
+    }
+    }
+    return success;
+}
+
+static bool validate_process_stream(FixtureStream *stream) {
+    bool success = true;
+    switch (stream->test_mode) {
+    case EXP_FIXTURE_STREAM_TEST_MODE_NONE: {
+        break;
+    }
+
+    case EXP_FIXTURE_STREAM_TEST_MODE_IS_EMPTY: {
+        
+        break;
+    }
+
+    case EXP_FIXTURE_STREAM_TEST_MODE_IS_EXACTLY: {
+        
+        break;
+    }
+
+    case EXP_FIXTURE_STREAM_TEST_MODE_CONTAINS: {
+
+        break;
+    }
+
+    default: {
+        PANIC("unknown FixtureStreamTestMode");
+        break;
+    }
+    }
+
+    return success;
+}
+
+static bool validate_process_stdio(FixtureProcess *process) {
+    bool success = true;
+    if (!validate_process_stream(&process->input)) {
+        success = false;
+    }
+
+    if (!validate_process_stream(&process->output)) {
+        success = false;
+    }
+
+    if (!validate_process_stream(&process->error)) {
+        success = false;
+    }
+
+    return success;
+}
+
+MunitResult expt_fixture_test([[maybe_unused]] MunitParameter const params[],
+                              void *data) {
+    if (data == NULL) { return MUNIT_ERROR; }
     // So, we are given the test fixture as data
     Fixture *fixture = (Fixture *)data;
-
+    
     // step 1. run the compiler using the given source file.
     // step 2. assert the compiler exits in the expected manner
     // if applicable:
@@ -46,47 +165,39 @@ MunitResult expt_fixture_test([[maybe_unused]] MunitParameter const params[], vo
     // cause an assertion failure, causing the run of the fixture to 
     // exit early, causing the cleanup to not happen.
     char const *cmd = EXP_EXECUTABLE_PATH;
-    char const **argv;
     char const *compiler_argv[] = {
         cmd,
         artifact_source_path(&fixture->artifact),
         NULL,
     };
-    argv = compiler_argv;
+
+    ProcessState compiler_state = {
+        .argv = compiler_argv,
+    };
+
+    ProcessResult compiler_result = {};
 
     SpawnResult spawn_result = 
-        spawn_process_blocking(cmd, argv);
-    FixtureProcess *compiler = &fixture->compiler;
-    switch (compiler->exit_kind) {
-    case EXP_FIXTURE_EXIT_KIND_EXIT: {
-        // require the compiler invokation to succeed, and the 
-        // exit code to match.
-        munit_assert(spawn_result.success == true);
-
-        // if the compilation process didn't exit normally,
-        // then the fixture failed
-        munit_assert(spawn_result.process.code == EXP_PROCESS_CODE_EXITED);
-        
-        // exit status matches
-        munit_assert(compiler->exit_status == spawn_result.process.status);
-        break;
+        spawn_process_blocking(cmd 
+                               &compiler_state,
+                               &compiler_result);
+    if (spawn_result.success == false) {
+        // spawn_process returns the errno of the failed libc function, when
+        // the thing that failed is a libc function. it also returns 0 when
+        // the error is something else, and frankly, it's errors are hard to 
+        // parse. So This is something that needs cleaned up as well.
+        // It can be better...
+        reportf(MUNIT_LOG_ERROR
+                __FILE__,
+                __LINE__,
+                "%s",
+                spawn_result.msg);
+        return MUNIT_ERROR;
     }
-
-    case EXP_FIXTURE_EXIT_KIND_SIGNAL: {
-        munit_assert(spawn_result.success == true);
-
-        // if the compilation process wasn't killed by a signal,
-        // then the fixture failed.
-        munit_assert(spawn_result.process.code != EXP_PROCESS_CODE_EXITED);
- 
-        // signale number matches
-        munit_assert(compiler->exit_status == spawn_result.process.status);
-        break;
-    }
-
-    default: {
-        EXP_UNREACHABLE();
-    }
+    if (!validate_fixture_process(&fixture->compiler,
+                                  &spawn_result.process)) {
+        // report error
+        return MUNIT_FAIL;
     }
 
     // we aren't running the executable
@@ -101,25 +212,13 @@ MunitResult expt_fixture_test([[maybe_unused]] MunitParameter const params[], vo
     };
     argv = executable_argv;
     SpawnResult executable_result = spawn_process_blocking(cmd, argv);
-    FixtureProcess const *program = fixture->program;
-    switch (program->exit_kind) {
-    case EXP_FIXTURE_EXIT_KIND_EXIT: {
-        munit_assert(executable_result.success == true);
-        munit_assert(executable_result.process.code == EXP_PROCESS_CODE_EXITED);
-        munit_assert(executable_result.process.status == program->exit_status);
-        break;
+    if (executable_result.success == false) {
+        // report error
+        return MUNIT_ERROR;
     }
-
-    case EXP_FIXTURE_EXIT_KIND_SIGNAL: {
-        munit_assert(executable_result.success == true);
-        munit_assert(executable_result.process.code != EXP_PROCESS_CODE_EXITED);
-        munit_assert(executable_result.process.status == program->exit_status);
-        break;
-    }
-
-    default: {
-        EXP_UNREACHABLE();
-    }
+    if (!validate_fixture_process(fixture->program, 
+                                  &executable_result.process) {
+        return MUNIT_FAIL;
     }
 
     return MUNIT_OK;
