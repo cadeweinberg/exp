@@ -82,6 +82,8 @@ We only support x86-64 Linux System-V ELF
 
 Why the name "exp"?
 
+i'm just being cute, it's a meaningless name.
+
 in short, because I am writing this program for the "exp"erience.
 But it amuses me that it is also a language full of "exp"ressions.
 and I can use it to "exp"lore the design space of programming languages.

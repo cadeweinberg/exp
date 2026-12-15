@@ -29,75 +29,96 @@
 #include "support/message.h"
 #include "support/panic.h"
 #include "support/process.h"
+#include "support/error.h"
 
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <fcntl.h>
 #include <unistd.h>
 
-typedef enum _WriteErrnoResult {
-    EXP_WRITE_ERRNO_RESULT_SUCCESS,
-    EXP_WRITE_ERRNO_RESULT_WRITE_ERROR,
-} WriteErrnoResult;
+typedef struct _ProcessStreamRedirectImpl {
+    ProcessStreamRedirectKind kind;
+    union {
+        int file_descriptor;
+        int pipe[2];
+    };
+} ProcessStreamRedirectImpl;
 
-static WriteErrnoResult write_errno(int fd, int *e) {
-    unsigned char *cursor = (unsigned char *)e;
-    size_t total = 0; 
+typedef struct _Process {
+    int error_pipe[2];
+    ProcessStreamRedirectImpl stdin;
+    ProcessStreamRedirectImpl stdout;
+    ProcessStreamRedirectImpl stderr;
+} Process;
 
-    while (total < sizeof(*e)) {
-        ssize_t n = write(fd, cursor, sizeof(*e) - total);
+static bool write_error(Process *process,
+                        ProcessSpawnError error,
+                        SpawnResult *result) {
+    unsigned char *cursor = (unsigned char *)&error;
+    size_t total = 0;
 
+    while (total < sizeof(error)) {
+        ssize_t n = write(process->errno_pipe[1],
+                          cursor,
+                          sizeof(error) - total);
+    
         if (n >= 0) {
             total  += (size_t)n;
             cursor += (size_t)n;
-        } else if (n < 0) {
+        } else {
             if (errno == EINTR) {
                 continue;
             }
 
-            *e = errno;
-            return EXP_WRITE_ERRNO_RESULT_WRITE_ERROR;
+            spawn_result->success       = false;
+            spawn_result->failure.msg   = "write";
+            spawn_result->failure.value = errno;
+            return false;
         }
     }
 
-    return EXP_WRITE_ERRNO_RESULT_SUCCESS;
+    return true;
 }
 
-typedef enum _ReadExecErrorResult {
-    EXP_READ_EXEC_ERROR_RESULT_EXEC_SUCCESS,
-    EXP_READ_EXEC_ERROR_RESULT_EXEC_FAILED,
-    EXP_READ_EXEC_ERROR_RESULT_READ_TRUNCATED,
-    EXP_READ_EXEC_ERROR_RESULT_READ_ERROR,
-} ReadExecErrorResult;
-
-static ReadExecErrorResult read_exec_error(int fd, int *error_out) {
-    unsigned char *cursor = (unsigned char *)error_out;
+static bool read_error(Process *process,
+                       ProcessSpawnError* error,
+                       SpawnResult *spawn_result) {
+    unsigned char *cursor = (unsigned char *)error;
     size_t total = 0;
 
-    while (total < sizeof(*error_out)) {
-        ssize_t n = read(fd, cursor + total, sizeof(*error_out) - total);
+    while (total < sizeof(*error)) {
+        ssize_t n = read(fd, cursor + total, sizeof(*error) - total);
 
         if (n > 0) {
             total += (size_t)n;
         } else if (n == 0) {
             // EOF: all write ends are closed and buffered data is drained.
             if (total == 0) {
-                return EXP_READ_EXEC_ERROR_RESULT_EXEC_SUCCESS;
+                return true;
             }
-            // #NOTE: do we want to continue here instead?
-            return EXP_READ_EXEC_ERROR_RESULT_READ_TRUNCATED;
+            spawn_result->success       = false;
+            spawn_result->failure.msg   = "read";
+            spawn_result->failure.value = 0;
+            return false;
         } else if (errno == EINTR) {
             continue;
         } else {
-            *error_out = errno;
-            return EXP_READ_EXEC_ERROR_RESULT_READ_ERROR;
+            spawn_result->success       = false;
+            spawn_result->failure.msg   = "read";
+            spawn_result->failure.value = errno;
+            return false;
         }
     }
 
-    return EXP_READ_EXEC_ERROR_RESULT_EXEC_FAILED;
+    spawn_result->success       = false;
+    spawn_result->failure.msg   = "child";
+    spawn_result->failure.value = *error;
+    return false;
 }
 
-static bool redirect_stream(ProcessStream *target, int stream) {
+
+static bool redirect_stream(ProcessStreamRedirect *redirect,
+                            SpawnResult *spawn_result) {
     switch (target->mode) {
     case EXP_PROCESS_STREAM_MODE_UNCAPTURED: {
         break;
@@ -118,7 +139,8 @@ static bool redirect_stream(ProcessStream *target, int stream) {
     return true;
 }
 
-static bool redirect_stdio(ProcessState *state) {
+static bool redirect_stdio(ProcessState *state,
+                           SpawnResult *spawn_result) {
     if (!redirect_stream(&state->input, STDIN_FILENO)) {
         return false;
     }
@@ -134,21 +156,13 @@ static bool redirect_stdio(ProcessState *state) {
     return true;
 }
 
-static bool validate_stdio_redirects(ProcessState *state) {
-    if (state->input.file <= STDERR_FILENO) { return false; }
-    if (state->output.file <= STDERR_FILENO) { return false; }
-    if (state->error.file <= STDERR_FILENO) { return false; }
-    return true;
-}
+SpawnResult spawn_process_blocking(char const *process_path,
+                                   ProcessState *process_state,
+                                   ProcessResult *process_result) {
+    SpawnResult spawn_result = {};
 
-SpawnResult spawn_process_blocking(char const *cmd, ProcessState *state) {
-    SpawnResult result = {};
-
-    if (!validate_stdio_redirects(state)) {
-        result.success       = false;
-        result.failure.msg   = "bad file redirect";
-        result.failure.value = 0;
-        return result;
+    if (!redirect_stdio(state, &spawn_result)) {
+        return spawn_result;
     }
 
     int fds[2];
