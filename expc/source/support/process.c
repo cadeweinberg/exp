@@ -36,32 +36,361 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#define EXP_PIPE_READ_SIDE  0
+#define EXP_PIPE_WRITE_SIDE 1
+
+typedef enum _ProcessStdioKind {
+    EXP_PROCESS_STDIO_KIND_IN,
+    EXP_PROCESS_STDIO_KIND_OUT,
+    EXP_PROCESS_STDIO_KIND_ERR,
+} ProcessStdioKind;
+
+typedef struct _ProcessStreamRedirectPipe {
+    int    fds[2];
+    String text;
+    char  *cursor;
+} ProcessStreamRedirectPipe;
+
+typedef struct _ProcessStreamRedirectFile {
+    int        fd;
+    StringView path;
+} ProcessStreamRedirectFile;
+
 typedef struct _ProcessStreamRedirectImpl {
+    ProcessStdioKind stdio; 
     ProcessStreamRedirectKind kind;
     union {
-        int file_descriptor;
-        int pipe[2];
+        ProcessStreamRedirectFile file;
+        ProcessStreamRedirectPipe pipe;
     };
 } ProcessStreamRedirectImpl;
 
 typedef struct _Process {
-    int error_pipe[2];
-    ProcessStreamRedirectImpl stdin;
-    ProcessStreamRedirectImpl stdout;
-    ProcessStreamRedirectImpl stderr;
+    int                       error_pipe[2];
+    ProcessStreamRedirectImpl stdio_in;
+    ProcessStreamRedirectImpl stdio_out;
+    ProcessStreamRedirectImpl stdio_err;
 } Process;
 
+static bool process_stdio_stream_redirect_file_descriptor
+    (int source, int dest, InternalError *error) {
+    if (dup2(source, dest) < 0) {
+        error->code = errno;
+        error->file = SV(__FILE__);
+        error->line = __LINE__;
+        internal_error_set_message(error, SV("dup2"));
+        return false;
+    }
+    return true;
+}
+
+static bool process_stdio_stream_redirect_file
+    (ProcessStreamRedirectImpl *redirect,
+     [[maybe_unused]] ProcessStreamRedirect *info,
+     InternalError *error) {
+    switch (redirect->stdio) {
+    case EXP_PROCESS_STDIO_KIND_IN: {
+        return process_stdio_stream_redirect_file_descriptor
+            (redirect->file.fd, STDIN_FILENO, error);
+    }
+
+    case EXP_PROCESS_STDIO_KIND_OUT: {
+        return process_stdio_stream_redirect_file_descriptor
+            (redirect->file.fd, STDOUT_FILENO, error);
+    }
+
+    case EXP_PROCESS_STDIO_KIND_ERR: {
+        return process_stdio_stream_redirect_file_descriptor
+            (redirect->file.fd, STDERR_FILENO, error);
+    }
+
+    default: {
+        error->code = -1;
+        error->line = __LINE__;
+        error->file = SV(__FILE__);
+        internal_error_set_message(error, SV("Unknown ProcessStdioKind"));
+        return false;
+    }
+    }
+}
+
+static bool process_stdio_stream_redirect_pipe
+    (ProcessStreamRedirectImpl *redirect,
+     [[maybe_unused]] ProcessStreamRedirect *info,
+     InternalError *error) {
+    switch (redirect->stdio) {
+    case EXP_PROCESS_STDIO_KIND_IN: {
+        return process_stdio_stream_redirect_file_descriptor
+            (redirect->pipe.fds[EXP_PIPE_READ_SIDE], STDIN_FILENO, error);
+    }
+
+    case EXP_PROCESS_STDIO_KIND_OUT: {
+        return process_stdio_stream_redirect_file_descriptor
+            (redirect->pipe.fds[EXP_PIPE_WRITE_SIDE], STDOUT_FILENO, error);
+    }
+
+    case EXP_PROCESS_STDIO_KIND_ERR: {
+        return process_stdio_stream_redirect_file_descriptor
+            (redirect->pipe.fds[EXP_PIPE_WRITE_SIDE], STDERR_FILENO, error);
+    }
+
+    default: {
+        error->code = -1;
+        error->line = __LINE__;
+        error->file = SV(__FILE__);
+        internal_error_set_message(error, SV("Unkown ProcessStdioKind"));
+        return false;
+    }
+    }
+}
+
+static bool process_stdio_stream_redirect
+    (ProcessStreamRedirectImpl *redirect,
+     ProcessStreamRedirect *info,
+     InternalError *error) {
+    switch (info->kind) {
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_DEFAULT: {
+        return true;
+    }
+
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_FILE: {
+        return process_stdio_stream_redirect_file
+            (redirect, info, error);
+    }
+
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_TEXT: {
+        return process_stdio_stream_redirect_pipe
+            (redirect, info, error);
+    }
+
+    default: {
+        error->code = -1;
+        error->line = __LINE__;
+        error->file = SV(__FILE__);
+        internal_error_set_message
+                (error, SV("Unknown ProcessStreamRedirectKind"));
+    }
+    }
+}
+
+static bool process_stdio_streams_redirect
+    (Process *process, ProcessState *info, InternalError *error) {
+    if (!process_stdio_stream_redirect
+            (&process->stdio_in, &info->input, error)) {
+        return false;
+    }
+
+    if (!process_stdio_stream_redirect
+            (&process->stdio_out, &info->output, error)) {
+        return false;
+    }
+
+    if (!process_stdio_stream_redirect
+            (&process->stdio_err, &info->error, error)) {
+        return false;
+    }
+
+    return true;
+}
+
+static bool process_stdio_stream_file_open
+    (int flags,
+     ProcessStreamRedirectImpl *redirect,
+     StringView path,
+     InternalError *error) {
+    char buffer[path.length + 1];
+    memcpy(buffer, path.ptr, path.length);
+    buffer[path.length] = 0;
+
+    int fd = open(buffer, flags);
+    if (fd < 0) {
+        error->code = errno;
+        error->file = SV(__FILE__);
+        error->line = __LINE__;
+        internal_error_set_message(error, SV("open"));
+        return false;
+    }
+    redirect->file.fd   = fd;
+    redirect->file.path = path;
+    return true;
+}
+
+static bool process_stdio_stream_file
+    (ProcessStreamRedirectImpl *redirect,
+     StringView path,
+     InternalError *error) {
+    switch (redirect->stdio) {
+    case EXP_PROCESS_STDIO_KIND_IN: {
+        if (!process_stdio_stream_file_open
+                (O_RDONLY, redirect, path, error)) {
+            return false;
+        }
+        break;
+    }
+
+    case EXP_PROCESS_STDIO_KIND_OUT: {
+        if (!process_stdio_stream_file_open
+                (O_WRONLY, redirect, path, error)) {
+            return false;
+        }
+        break;
+    }
+    
+    case EXP_PROCESS_STDIO_KIND_ERR: {
+        if (!process_stdio_stream_file_open
+                (O_WRONLY, redirect, path, error)) {
+            return false;
+        }
+        break;
+    }
+
+    default: {
+        error->code = -1;
+        error->file = SV(__FILE__);
+        error->line = __LINE__;
+        internal_error_set_message(error, SV("Unknown ProcessStdioKind"));
+        return false;
+    }
+    }
+
+    return true;
+}
+
+static bool process_stdio_stream_pipe
+    (ProcessStreamRedirectImpl *redirect,
+     StringView text,
+     InternalError *error) {
+    if (pipe(redirect->pipe.fds) < 0) {
+        error->code = errno;
+        error->file = SV(__FILE__);
+        error->line = __LINE__;
+        internal_error_set_message(error, SV("pipe"));
+        return false;
+    }
+    string_assign(&redirect->pipe.text, text);
+    redirect->pipe.cursor = (char *)string_to_cstring(&redirect->pipe.text);
+    return true;
+}
+
+static bool process_stdio_stream_open(ProcessStdioKind stdio_kind,
+                                      ProcessStreamRedirectImpl *redirect,
+                                      ProcessStreamRedirect *specification,
+                                      InternalError *error) {
+    switch (specification->kind) {
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_DEFAULT: {
+        redirect->stdio = stdio_kind;
+        redirect->kind = EXP_PROCESS_STREAM_REDIRECT_KIND_DEFAULT;
+        break;
+    }
+
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_FILE: {
+        redirect->stdio = stdio_kind;
+        redirect->kind = EXP_PROCESS_STREAM_REDIRECT_KIND_FILE;
+        if (!process_stdio_stream_file
+                (redirect, specification->path, error)) {
+            return false;
+        }
+        break;
+    }
+
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_TEXT: {
+        redirect->stdio = stdio_kind;
+        redirect->kind = EXP_PROCESS_STREAM_REDIRECT_KIND_TEXT;
+        if (!process_stdio_stream_pipe
+                (redirect, specification->text, error)) {
+            return false;
+        }
+        break;
+    }
+
+    default: {
+        error->code = -1;
+        error->file = SV(__FILE__);
+        error->line = __LINE__;
+        internal_error_set_message(error, 
+                                   SV("Unknown ProcessStreamRedirectKind"));
+        return false;
+    }
+    }
+
+    return true;
+}
+
+static bool process_stdio_streams_open(Process *process,
+                                       ProcessState *state,
+                                       InternalError *error) {
+    if (!process_stdio_stream_open(EXP_PROCESS_STDIO_KIND_IN,
+                                       &process->stdio_in,
+                                       &state->input,
+                                       error)) {
+        return false;
+    }
+
+    if (!process_stdio_stream_open(EXP_PROCESS_STDIO_KIND_OUT,
+                                       &process->stdio_out,
+                                       &state->output,
+                                       error)) {
+        return false;
+    }
+
+    if (!process_stdio_stream_open(EXP_PROCESS_STDIO_KIND_ERR,
+                                       &process->stdio_err,
+                                       &state->error,
+                                       error)) {
+        return false;
+    }
+
+    return true;
+}
+
+static void process_dtor_close_pipe(int pipe[2]) {
+    close(pipe[EXP_PIPE_READ_SIDE]);
+    close(pipe[EXP_PIPE_WRITE_SIDE]);
+}
+
+static void process_dtor_close_stream_redirect
+    (ProcessStreamRedirectImpl *redirect) {
+    switch (redirect->kind) {
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_DEFAULT: {
+        break;
+    }
+
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_FILE: {
+        close(redirect->file.fd);
+        break;
+    }
+
+    case EXP_PROCESS_STREAM_REDIRECT_KIND_TEXT: {
+        process_dtor_close_pipe(redirect->pipe.fds);
+        string_destroy(&redirect->pipe.text);
+        break;
+    }
+
+    default: {
+        break;
+    }
+    }
+}
+
+// #TODO: process_dtor
+static void process_dtor(Process *process) {
+    process_dtor_close_pipe(process->error_pipe);
+    process_dtor_close_stream_redirect(&process->stdio_in);
+    process_dtor_close_stream_redirect(&process->stdio_out);
+    process_dtor_close_stream_redirect(&process->stdio_err);
+}
+
 static bool write_error(Process *process,
-                        ProcessSpawnError error,
+                        InternalError *error,
                         SpawnResult *result) {
     unsigned char *cursor = (unsigned char *)&error;
     size_t total = 0;
 
-    while (total < sizeof(error)) {
-        ssize_t n = write(process->errno_pipe[1],
+    while (total < sizeof(*error)) {
+        ssize_t n = write(process->error_pipe[EXP_PIPE_WRITE_SIDE],
                           cursor,
-                          sizeof(error) - total);
-    
+                          sizeof(*error) - total);
+
         if (n >= 0) {
             total  += (size_t)n;
             cursor += (size_t)n;
@@ -70,24 +399,29 @@ static bool write_error(Process *process,
                 continue;
             }
 
-            spawn_result->success       = false;
-            spawn_result->failure.msg   = "write";
-            spawn_result->failure.value = errno;
+            result->success    = false;
+            result->error.code = errno;
+            result->error.line = __LINE__;
+            result->error.file = SV(__FILE__);
+            internal_error_set_message(&result->error, SV("write"));
             return false;
         }
     }
 
+    result->success = true;
     return true;
 }
 
 static bool read_error(Process *process,
-                       ProcessSpawnError* error,
-                       SpawnResult *spawn_result) {
+                       InternalError* error,
+                       SpawnResult *result) {
     unsigned char *cursor = (unsigned char *)error;
     size_t total = 0;
 
     while (total < sizeof(*error)) {
-        ssize_t n = read(fd, cursor + total, sizeof(*error) - total);
+        ssize_t n = read(process->error_pipe[EXP_PIPE_READ_SIDE],
+                         cursor + total,
+                         sizeof(*error) - total);
 
         if (n > 0) {
             total += (size_t)n;
@@ -96,157 +430,107 @@ static bool read_error(Process *process,
             if (total == 0) {
                 return true;
             }
-            spawn_result->success       = false;
-            spawn_result->failure.msg   = "read";
-            spawn_result->failure.value = 0;
+            // This path is unlikely
+            result->success    = false;
+            result->error.code = -1;
+            result->error.line = __LINE__;
+            result->error.file = SV(__FILE__);
+            internal_error_set_message(&result->error, SV("partial read"));
             return false;
         } else if (errno == EINTR) {
             continue;
         } else {
-            spawn_result->success       = false;
-            spawn_result->failure.msg   = "read";
-            spawn_result->failure.value = errno;
+            result->success       = false;
+            result->error.code = errno;
+            result->error.line = __LINE__;
+            result->error.file = SV(__FILE__);
+            internal_error_set_message(&result->error, SV("read"));
             return false;
         }
     }
 
-    spawn_result->success       = false;
-    spawn_result->failure.msg   = "child";
-    spawn_result->failure.value = *error;
+    // we successfully read an error from the pipe
+    result->success = true;
     return false;
-}
-
-
-static bool redirect_stream(ProcessStreamRedirect *redirect,
-                            SpawnResult *spawn_result) {
-    switch (target->mode) {
-    case EXP_PROCESS_STREAM_MODE_UNCAPTURED: {
-        break;
-    }
-
-    case EXP_PROCESS_STREAM_MODE_FILE: {
-        if (dup2(target->file, stream) < 0) {
-            return false;
-        }
-        break;
-    }
-
-    default: {
-        PANIC("unknown ProcessStreamMode");
-    }
-    }
-
-    return true;
-}
-
-static bool redirect_stdio(ProcessState *state,
-                           SpawnResult *spawn_result) {
-    if (!redirect_stream(&state->input, STDIN_FILENO)) {
-        return false;
-    }
-
-    if (!redirect_stream(&state->output, STDOUT_FILENO)) {
-        return false;
-    }
-
-    if (!redirect_stream(&state->error, STDERR_FILENO)) {
-        return false;
-    }
-
-    return true;
 }
 
 SpawnResult spawn_process_blocking(char const *process_path,
                                    ProcessState *process_state,
                                    ProcessResult *process_result) {
+    // #TODO: validate inputs!
     SpawnResult spawn_result = {};
+    Process process = {};
 
-    if (!redirect_stdio(state, &spawn_result)) {
+    if (pipe2(process.error_pipe, O_CLOEXEC) < 0) {
+        spawn_result.success    = false;
+        spawn_result.error.code = errno;
+        spawn_result.error.line = __LINE__;
+        spawn_result.error.file = SV(__FILE__);
+        internal_error_set_message(&spawn_result.error, SV("pipe2"));
         return spawn_result;
     }
 
-    int fds[2];
-    if (pipe2(fds, O_CLOEXEC) < 0) {
-        result.success       = false;
-        result.failure.msg   = "pipe2";
-        result.failure.value = errno;
-        return result;
+    // Open the streams to be associated with the new processes stdio
+    // before we fork, so both the parent and child process will have 
+    // access to the pipes.
+    if (!process_stdio_streams_open
+            (&process, process_state, &spawn_result.error)) {
+        spawn_result.success    = false;
+        process_dtor(&process);
+        return spawn_result;
     }
 
     pid_t pid = fork();
     if (pid < 0) {
-        int fork_error = errno;
-        result.success       = false;
-        result.failure.msg   = "fork";
-        result.failure.value = fork_error;
-
-        // Ignore cleanup errors. On Linux, close releases a valid descriptor
-        // even when it reports an error, so do not retry it.
-        close(fds[0]);
-        close(fds[1]);
-
-        return result;
+        spawn_result.success    = false;
+        spawn_result.error.code = errno;
+        spawn_result.error.line = __LINE__;
+        spawn_result.error.file = SV(__FILE__);
+        internal_error_set_message(&spawn_result.error, SV("fork"));
+        process_dtor(&process);
+        return spawn_result;
     } else if (pid == 0) {
         // child
-        close(fds[0]);
+        close(process.error_pipe[EXP_PIPE_READ_SIDE]);
 
-        if (!redirect_stdio(state)) {
-            write_errno(fds[1], &errno);
+        InternalError error;
+        internal_error_ctor(&error);
+
+        if (!process_stdio_streams_redirect(&process, process_state, &error)) {
+            write_error(&process, &error, &spawn_result);
+            process_dtor(&process);
             _exit(EXIT_FAILURE);
         }
 
-        execvp(cmd, (char *const *)state->argv);
+        execvp(process_path, (char *const *)process_state->argv);
 
-        write_errno(fds[1], &errno);
+        write_error(&process, &error, &spawn_result);
+        process_dtor(&process);
         _exit(EXIT_FAILURE);
     } else {
         // parent
         // Ignore cleanup errors; do not retry close on Linux.
-        close(fds[1]);
+        close(process.error_pipe[EXP_PIPE_WRITE_SIDE]);
 
-        int error = 0;
-        ReadExecErrorResult exec_error_result =
-            read_exec_error(fds[0], &error);
+        InternalError error;
+        internal_error_ctor(&error);
 
-        close(fds[0]);
-
-        SpawnFailure failure = {};
-        bool has_failure = false;
-        switch (exec_error_result) {
-        case EXP_READ_EXEC_ERROR_RESULT_EXEC_SUCCESS: {
-            result.success = true;
-            break;
+        if (!read_error(&process, &error, &spawn_result)) {
+            if (spawn_result.success == true) {
+                memcpy(&spawn_result.error, &error, sizeof(error));
+                spawn_result.success = false;
+            }
+            return spawn_result;
         }
-
-        case EXP_READ_EXEC_ERROR_RESULT_EXEC_FAILED: {
-            failure.msg   = "child: errno";
-            failure.value = error;
-            has_failure   = true;
-            break;
-        }
-
-        case EXP_READ_EXEC_ERROR_RESULT_READ_TRUNCATED: {
-            failure.msg   = "parent: exec error report truncated";
-            failure.value = 0;
-            has_failure   = true;
-            break;
-        }
-
-        case EXP_READ_EXEC_ERROR_RESULT_READ_ERROR: {
-            failure.msg   = "parent: read error";
-            failure.value = error;
-            has_failure   = true;
-            break;
-        }
-
-        default: {
-            PANIC("unknown ReadExecErrorResult");
-        }
-        }
+        // we didn't read an error from the pipe, this is a good signal that
+        // the child process has successfully redirected stdio, and exec'd
+        // the given command. which means that now we can close the error_pipe
+        // and begin pumping information into/out of the pipes as necessary
+        close(process.error_pipe[EXP_PIPE_READ_SIDE]);
 
         siginfo_t status = {};
         int wait_error = 0;
-        while (waitid(P_PID, (id_t)pid, &status, WEXITED) < 0) {
+        while (waitid(P_PID, (id_t)pid, &status, WEXITED | WNOHANG) < 0) {
             if (errno == EINTR) {
                 continue;
             }
@@ -254,7 +538,7 @@ SpawnResult spawn_process_blocking(char const *process_path,
             wait_error = errno;
             break;
         }
-
+/*
         if (wait_error != 0 && !has_failure) {
             failure.msg   = "parent: waitid";
             failure.value = wait_error;
@@ -293,6 +577,7 @@ SpawnResult spawn_process_blocking(char const *process_path,
         result.process.status = status.si_status;
         return result;
     }
+*/
 }
 
 i32 process(char const *cmd, i32 argc, char const *argv[]) {

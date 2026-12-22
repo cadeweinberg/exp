@@ -28,9 +28,9 @@
 #define INTERNAL_ERROR_BUFFER_SIZE 64
 
 typedef struct _InternalError {
-    int error_number;
+    int code;
     int line;
-    char const *file;
+    StringView file;
     char buffer[INTERNAL_ERROR_BUFFER_SIZE];
 } InternalError;
 

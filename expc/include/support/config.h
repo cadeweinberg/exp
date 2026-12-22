@@ -21,7 +21,7 @@
 #define EXP_VERSION_MAJOR 0
 #define EXP_VERSION_MINOR 2 
 #define EXP_VERSION_PATCH 0
-#define EXP_GIT_REVISION "9942317"
+#define EXP_GIT_REVISION "8d54fdb"
 #define EXP_TEST_DIR ""
 #define EXP_TEST_RESOURCES_DIR ""
 #define EXP_HOST_SYSTEM_LINUX
@@ -29,7 +29,7 @@
 /* #undef EXP_HOST_SYSTEM_APPLE */
 #define EXP_HOST_CPU_x64
 
-#define EXP_VERSION_STRING "exp version (0.2.0) built at (2026-12-15 11:04:53) git revision (9942317)"
+#define EXP_VERSION_STRING "exp version (0.2.0) built at (2026-12-18 17:11:26) git revision (8d54fdb)"
 // NOLINTEND
 // clang-format on
 
